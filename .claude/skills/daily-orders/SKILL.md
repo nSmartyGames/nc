@@ -57,7 +57,11 @@ payment**; call it out, don't silently re-insert.
   hand, same as any other ambiguous case.
 Always confirm the final insert list with the user before writing (Airtable writes are live).
 
-### 4. Bulk insert (sets `next='P'` for next month)
+### 4. Bulk insert (sets `next='P'` for next month, or `curr='P'` if nota names the current month)
+
+Each scanned order has `target` (`curr`|`next`): nota month == current month → `curr`; next month or no month → `next`;
+any other month → `next` + `month_warn` (confirm by hand). `already_paid` is evaluated against the target field —
+if that month is already paid, tell the admin and leave it unchecked. Pass `target` through as `field` when inserting.
 Build a JSON array of the confirmed rows and pipe it in:
 ```
 echo '[{"name":"X","email":"x@y.com","course":"YTT-M3","group":"1"}]' | \

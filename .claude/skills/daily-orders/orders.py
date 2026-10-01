@@ -47,9 +47,11 @@ def scan(days=2):
             flag = f"ALREADY IN ks26.csv (session={o.get('session')!r})" if c.get("already_paid") else f"new — session={o.get('session')!r}"
         elif not c.get("student_exists"): flag = "NEW student"
         elif not c.get("has_course"):     flag = f"no {o['course']} sub (curr courses differ)"
-        elif c.get("already_paid"):       flag = f"ALREADY PAID next={c.get('next')!r}"
+        elif c.get("already_paid"):       flag = f"ALREADY PAID {o.get('target','next')}={c.get(o.get('target','next'))!r} (leave unchecked)"
         else:                             flag = f"ok curr={c.get('curr')!r} G={c.get('group')!r}"
         if o.get("course_source") == "inferred_from_student": flag += "  [course inferred from Student table]"
+        flag += f"  -> {o.get('target','next')}" + (f" ({o['month']})" if o.get("month") else "")
+        if o.get("month_warn"): flag += f"  WARN: {o['month_warn']}"
         if o.get("flagged"): flag = "[FLAGGED] " + flag
         print(f"{o['onum']:>6} {o['date']:16} {o['name'][:24]:24} {o['email'][:32]:32} {cg:13} {o['total']:>8}  {flag}")
     print("\n--- JSON ---")
@@ -68,7 +70,8 @@ def insert(arg):
             else:
                 r = call("upsert_sub", {"name": row.get("name", ""), "email": row["email"],
                                         "course": row["course"], "group": str(row.get("group", "")),
-                                        "status": row.get("status", "P")})
+                                        "status": row.get("status", "P"),
+                                        "field": row.get("target", "next")})
                 print(f"{r.get('action','?'):8} {row['email']:34} {row['course']:8} "
                       f"G{row.get('group') or '-'}  {r.get('name','')}")
         except Exception as e:

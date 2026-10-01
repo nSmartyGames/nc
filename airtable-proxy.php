@@ -152,7 +152,7 @@ function ncParseEmail($subj, $body, $from_name, $from_email, $reply_to, $cat) {
 // ─────────────────────────────────────────────────────────────────────────────
 
 // ── Upsert student subscription ──────────────────────────────────────────────
-function ncUpsertSub($em, $nm, $crs, $grp, $sts, $TBL_S) {
+function ncUpsertSub($em, $nm, $crs, $grp, $sts, $TBL_S, $field = 'next') {
     $em  = strtolower(trim($em));
     $nm  = trim($nm);
     $crs = trim($crs);
@@ -169,7 +169,7 @@ function ncUpsertSub($em, $nm, $crs, $grp, $sts, $TBL_S) {
     $subs = [];
     if ($found) $subs = json_decode($found['fields']['subscriptions'] ?? '{}', true) ?: [];
     if (!isset($subs[$crs])) $subs[$crs] = ['curr' => '', 'next' => ''];
-    $subs[$crs]['next'] = $sts;
+    $subs[$crs][$field === 'curr' ? 'curr' : 'next'] = $sts;
     if ($grp) $subs[$crs]['G'] = $grp;
     $flds = ['subscriptions' => json_encode($subs)];
     if (!$found) {
@@ -183,6 +183,14 @@ function ncUpsertSub($em, $nm, $crs, $grp, $sts, $TBL_S) {
     }
 }
 // ─────────────────────────────────────────────────────────────────────────────
+
+// Month number (1-12) from a RO/EN month name; 0 if unknown
+function ncMonthNum($name) {
+    static $map = ['ianuarie'=>1,'january'=>1,'februarie'=>2,'february'=>2,'martie'=>3,'march'=>3,'aprilie'=>4,'april'=>4,
+        'mai'=>5,'may'=>5,'iunie'=>6,'june'=>6,'iulie'=>7,'july'=>7,'august'=>8,'septembrie'=>9,'september'=>9,
+        'octombrie'=>10,'october'=>10,'noiembrie'=>11,'november'=>11,'decembrie'=>12,'december'=>12];
+    return $map[strtolower(trim($name))] ?? 0;
+}
 
 // ── WooCommerce order parser (product-line first; more precise than ncParseEmail)
 function ncParseOrder($subj, $body) {
@@ -229,8 +237,14 @@ function ncParseOrder($subj, $body) {
         if (preg_match('/gr(?:upa|\.|\b)?\s*([0-9])/i', $txt, $m)) { $o['group'] = $m[1]; break; }
     }
     // Month (from nota / subject)
-    if (preg_match('/\b(ianuarie|februarie|martie|aprilie|mai|iunie|iulie|august|septembrie|octombrie|noiembrie|decembrie|january|february|march|april|may|june|july|august|september|october|november|december)\b/i', $o['nota'].' '.$subj, $m))
-        $o['month'] = strtolower($m[1]);
+    // Short forms (oct, nov, noi, sept...) accepted too; nota wins over subject.
+    $mre = '/\b(ianuarie|februarie|martie|aprilie|mai|iunie|iulie|august|septembrie|octombrie|noiembrie|decembrie|january|february|march|april|may|june|july|august|september|october|november|december|ian|feb|mar|apr|iun|iul|aug|sept?|oct|noi|nov|dec)\b/i';
+    $short = ['ian'=>'ianuarie','feb'=>'februarie','mar'=>'martie','apr'=>'aprilie','iun'=>'iunie','iul'=>'iulie','aug'=>'august',
+        'sep'=>'septembrie','sept'=>'septembrie','oct'=>'octombrie','noi'=>'noiembrie','nov'=>'noiembrie','dec'=>'decembrie'];
+    if (preg_match($mre, $o['nota'], $m) || preg_match($mre, $subj, $m)) {
+        $mm = strtolower($m[1]);
+        $o['month'] = $short[$mm] ?? $mm;
+    }
     return $o;
 }
 // ─────────────────────────────────────────────────────────────────────────────
@@ -1352,6 +1366,14 @@ switch ($action) {
                     }
                 }
             }
+            // Which month is this payment for? nota month == current month -> set curr;
+            // nota month == next month (or none stated) -> set next. Anything else: default next + warn.
+            $curM = (int)date('n'); $nextM = $curM % 12 + 1;
+            $nm_  = ncMonthNum($p['month'] ?? '');
+            $target = 'next'; $p['month_warn'] = '';
+            if ($nm_ === $curM) $target = 'curr';
+            elseif ($nm_ && $nm_ !== $nextM) $p['month_warn'] = 'nota month "' . $p['month'] . '" is neither current nor next';
+            $p['target'] = $target;
             // Duplicate / already-paid check
             if ($p['course'] === 'KS26') {
                 $key = strtolower($p['email']) . '|' . ($p['session'] ?: 'live');
@@ -1361,12 +1383,13 @@ switch ($action) {
                 if ($f) {
                     $subs = json_decode($f['subscriptions'] ?? '{}', true) ?: [];
                     $e = $subs[$p['course']] ?? null;
+                    $tv = $e[$target] ?? '';
                     $dup = ['student_exists' => true,
                             'has_course'  => $e !== null,
                             'curr'        => $e['curr'] ?? null,
                             'next'        => $e['next'] ?? null,
                             'group'       => $e['G'] ?? null,
-                            'already_paid'=> $e !== null && !empty($e['next']) && $e['next'] !== 'S'];
+                            'already_paid'=> $e !== null && !empty($tv) && $tv !== 'S'];
                 } else {
                     $dup = ['student_exists' => false];
                 }
@@ -1442,7 +1465,8 @@ switch ($action) {
         $crs = $body['course'] ?? '';
         $grp = $body['group']  ?? '';
         $sts = $body['status'] ?? 'P';
-        $result = ncUpsertSub($em, $nm, $crs, $grp, $sts, $TBL_S);
+        $fld = (($body['field'] ?? 'next') === 'curr') ? 'curr' : 'next';
+        $result = ncUpsertSub($em, $nm, $crs, $grp, $sts, $TBL_S, $fld);
         echo json_encode($result);
         break;
 

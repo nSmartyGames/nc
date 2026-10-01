@@ -938,11 +938,14 @@ function cmdRenderOrders(since){
     var ins=cmdInsertable(o);
     var c=o.check||{};
     var flag;
+    var tg=o.target==='curr'?'curr':'next';
     if(!ins.ok)                       flag='<span class="ord-flag">⚠ '+cmdEsc(ins.reason)+'</span>';
     else if(!c.student_exists)        flag='<span class="ord-new">NEW student</span>';
     else if(!c.has_course)            flag='<span class="ord-flag">⚠ exists, no '+cmdEsc(o.course)+' sub (verify key)</span>';
-    else if(c.already_paid)           flag='<span class="ord-dup">DUP — next='+cmdEsc(c.next)+'</span>';
+    else if(c.already_paid)           flag='<span class="ord-dup">DUP — '+tg+'='+cmdEsc(c[tg])+' (already paid)</span>';
     else                              flag='<span class="cmd-muted">ok curr='+cmdEsc(c.curr)+' G='+cmdEsc(c.group)+'</span>';
+    if(o.month_warn) flag+=' <span class="ord-flag">⚠ '+cmdEsc(o.month_warn)+'</span>';
+    flag+=' <span class="cmd-muted">→ '+tg+(o.month?' ('+cmdEsc(o.month)+')':'')+'</span>';
     if(o.flagged) flag='🚩 '+flag;
     var cg=cmdEsc(o.course)+(o.group?' G'+cmdEsc(o.group):'');
     var checked=(ins.ok && !c.already_paid)?'checked':'';
@@ -961,11 +964,11 @@ function cmdRenderOrders(since){
   });
   cmdShow(
     '<div style="margin-bottom:4px"><b style="color:#d4a017">'+_cmdOrders.length+'</b> unread/flagged order(s) since '+cmdEsc(since)
-    +'. <span class="cmd-muted">Checked = will set next=P. Unchecked/greyed = handle manually.</span></div>'
+    +'. <span class="cmd-muted">Checked = will set P on the month stated in nota (current month → curr, else next). Unchecked/greyed = handle manually.</span></div>'
     +'<table class="ord-tbl"><thead><tr><th>✓</th><th>#</th><th>Date</th><th>Name</th><th>Email</th><th>Course/Grp</th><th>Sum</th><th>Nota</th><th>Check</th></tr></thead>'
     +'<tbody>'+rows+'</tbody></table>'
     +'<div style="display:flex;gap:8px;margin-top:8px;align-items:center">'
-    +'<button class="cbtn go" onclick="cmdInsertSelected()">▸ Insert selected (next=P)</button>'
+    +'<button class="cbtn go" onclick="cmdInsertSelected()">▸ Insert selected</button>'
     +'<button class="cbtn" onclick="cmdMarkRead()" title="Mark order emails + NETOPIA confirmations + failed orders read">✓ Mark all these emails read</button>'
     +'<span id="cmdActMsg" class="cmd-muted"></span>'
     +'</div>'
@@ -985,10 +988,10 @@ async function cmdInsertSelected(){
     var o=sel[k];
     try{
       var res=await fetch(PROXY+'?action=upsert_sub',{method:'POST',headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({name:o.name,email:o.email,course:o.course,group:String(o.group||''),status:'P'})});
+        body:JSON.stringify({name:o.name,email:o.email,course:o.course,group:String(o.group||''),status:'P',field:o.target==='curr'?'curr':'next'})});
       var j=await res.json();
       if(j.error){errc++;cmdAppend('<div class="cmd-err">✗ '+cmdEsc(o.email)+' '+cmdEsc(o.course)+': '+cmdEsc(j.error)+'</div>');}
-      else{okc++;cmdAppend('<div class="cmd-ok">✓ '+cmdEsc(j.action||'ok')+' '+cmdEsc(o.name)+' — '+cmdEsc(o.course)+(o.group?' G'+cmdEsc(o.group):'')+'</div>');}
+      else{okc++;cmdAppend('<div class="cmd-ok">✓ '+cmdEsc(j.action||'ok')+' '+cmdEsc(o.name)+' — '+cmdEsc(o.course)+(o.group?' G'+cmdEsc(o.group):'')+' ('+(o.target==='curr'?'curr':'next')+'=P)</div>');}
     }catch(e){errc++;cmdAppend('<div class="cmd-err">✗ '+cmdEsc(o.email)+': '+cmdEsc(e.message)+'</div>');}
   }
   cmdAppend('<div style="margin-top:6px"><b class="cmd-ok">'+okc+' inserted</b>'+(errc?' <b class="cmd-err">'+errc+' failed</b>':'')
