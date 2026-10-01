@@ -41,6 +41,10 @@ a:hover{text-decoration:underline}
 .session-chip:hover{background:#1e2a3a}
 .session-note{font-size:12px;color:#aaa;line-height:1.6;padding:8px 0}
 .no-sessions{font-size:12px;color:#555;padding:10px 0}
+.tg-announce{background:#2a2200;border:1px solid #7a5c00;border-radius:10px;color:#d4a017;font-size:13px;line-height:1.6;padding:14px 16px;margin-bottom:14px}
+.tg-announce p{margin:0 0 8px}.tg-announce p:last-child{margin:0}
+.tg-announce a{color:#f0c030;word-break:break-all}
+.course-notice{font-size:12px;color:#d4a017;background:#2a2200;border-top:1px solid #7a5c00;padding:8px 16px;line-height:1.5}
 .player-box{margin-top:12px;display:none}
 .player-loading{font-size:12px;color:#888;padding:8px 0}
 .player-err{font-size:12px;color:#e07070;padding:8px 0}
@@ -160,6 +164,21 @@ var ks2026Enrollments = {};
 var BASE = /^\/app(\/|$)/.test(location.pathname) ? '/app/' : '/';
 
 var GUEST_WORKSHOPS = {
+  'yob-2024': {
+    label: 'YOB 2024 Retreat Review',
+    videos: [
+      {session: 'Day 1 - Session 1', id: '976652783'},
+      {session: 'Day 2 - Session 1', id: '976946392'},
+      {session: 'Day 2 - Session 2', id: '977073847'},
+      {session: 'Day 3 - Session 1', id: '978359251'},
+      {session: 'Day 3 - Session 2', id: '978577810'},
+      {session: 'Day 4 - Session 1', id: '979344954'},
+      {session: 'Day 4 - Session 2', id: '979386546'},
+      {session: 'Day 4 - Session 3', id: '980460829'},
+      {session: 'Day 5 - Session 1', id: '980400207'},
+      {session: 'Day 5 - Session 2', id: '980328515'}
+    ]
+  },
   'taoist-alchemy': {
     label: 'Module 1',
     videos: [
@@ -202,6 +221,8 @@ var T = {
     statusStopped: 'Stopped',
     payNow: 'Pay now',
     noSessions: 'No sessions available yet',
+    tgAnnounce: '<p>📣 <strong>If you haven\u2019t already joined, please make sure to subscribe to our official Telegram channel!</strong></p><p>This is where we share important announcements about all our activities, as well as organizational information regarding initiations related to the courses and special events you are currently registered for or may register for in the future.</p><p>👉 It is important to follow this channel so that you don\u2019t miss any important information, updates, or announcements.</p><p>Join the channel here, if you haven\u2019t already:<br><a href="https://t.me/infonicolaecatrinaro" target="_blank" rel="noopener">https://t.me/infonicolaecatrinaro</a></p><p>We also recommend turning on notifications 🔔 so that you receive important announcements in time.</p>',
+    nextTwoNotice: '🔔 The next two courses will be uploaded as soon as they are recorded.',
     noSubs: 'No active course subscription found',
     loading: 'Loading ',
     password: 'Password:',
@@ -217,7 +238,6 @@ var T = {
     ksParticipated: function(hasLive, hasReplay) {
       return 'Participated ' + this.ksTypeLabel(hasLive, hasReplay);
     },
-    ytt3g1Notice: 'Dear students, you will receive the next two courses (107, 108) as soon as they are ready for viewing. Thank you for your understanding!',
   },
   ro: {
     logout: 'Deconectare',
@@ -237,6 +257,8 @@ var T = {
     statusStopped: 'Oprit',
     payNow: 'Plătesc acum',
     noSessions: 'Nicio sesiune disponibilă',
+    tgAnnounce: '<p>📣 <strong>Dacă nu te-ai alăturat încă, te rugăm să te abonezi la canalul nostru oficial de Telegram!</strong></p><p>Aici publicăm anunțuri importante despre toate activitățile noastre, precum și informații organizatorice privind inițierile legate de cursurile și evenimentele speciale la care ești înscris(ă) sau la care te vei putea înscrie în viitor.</p><p>👉 Este important să urmărești acest canal pentru a nu pierde informații, noutăți sau anunțuri importante.</p><p>Alătură-te canalului aici, dacă nu ai făcut-o deja:<br><a href="https://t.me/infonicolaecatrinaro" target="_blank" rel="noopener">https://t.me/infonicolaecatrinaro</a></p><p>Îți recomandăm să activezi și notificările 🔔 pentru a primi la timp anunțurile importante.</p>',
+    nextTwoNotice: '🔔 Următoarele două cursuri vor fi încărcate imediat ce vor fi înregistrate.',
     noSubs: 'Niciun abonament activ găsit',
     loading: 'Se încarcă ',
     password: 'Parolă:',
@@ -252,7 +274,6 @@ var T = {
     ksParticipated: function(hasLive, hasReplay) {
       return 'Ai participat ' + (this.ksTypeLabel(hasLive, hasReplay) === 'replay' ? 'prin reluare' : this.ksTypeLabel(hasLive, hasReplay));
     },
-    ytt3g1Notice: 'Dragi studenți, următoarele două cursuri (107, 108) le veți primi imediat ce vor fi pregătite pentru vizionare. Vă mulțumim pentru înțelegere!',
   }
 };
 
@@ -345,7 +366,10 @@ function showDashboard() {
     ksCard += '</div><div style="display:flex;align-items:center;gap:10px"></div></div>';
     ksCard += '</div>';
   }
-  var html = ksCard;
+  var html = '';
+  // Telegram announcement: auto-hides after 2026-10-08 (delete this block + tgAnnounce/.tg-announce afterwards)
+  if (new Date() < new Date(2026, 9, 8)) html += '<div class="tg-announce">' + tr.tgAnnounce + '</div>';
+  html += ksCard;
   var hasCourseSubs = false;
   courses.forEach(function(c) {
     var sub = subs[c.id];
@@ -397,17 +421,22 @@ function showDashboard() {
     html += '<span class="chevron">▶</span>';
     html += '</div>';
     html += '</div>';
-    html += '<div class="sub-body">';
-    if (c.id === 'TTY-M3') {
-      html += '<div class="session-note" style="background:#2a2410;border:1px solid #6a5a1a;color:#e0c060;padding:10px;border-radius:6px;margin-bottom:10px">Dear students, due to the Costinești holiday, editing this month’s course materials is taking a bit longer than usual, so they will be available on the platform in a few days. Thank you for your understanding!</div>';
-    }
     if (c.id === 'YTT-M3' && String(sub.G) === '1') {
-      html += '<div class="session-note" style="background:#2a2410;border:1px solid #6a5a1a;color:#e0c060;padding:10px;border-radius:6px;margin-bottom:10px">' + tr.ytt3g1Notice + '</div>';
+      html += '<div class="course-notice">' + tr.nextTwoNotice + '</div>';
     }
+    html += '<div class="sub-body">';
     var payUrl = COURSE_PAY_URLS[c.id];
-    var nextPart;
+    var currUnpaid = !currStatus && payUrl;
+    var currPart, nextPart;
+    if (currUnpaid) {
+      currPart = '<a class="pay-now-btn" href="' + esc(payUrl) + '" target="_blank" rel="noopener">' + currMonth + ': ' + tr.payNow + '</a>';
+    } else {
+      currPart = currMonth + ': ' + statusLabel(currStatus);
+    }
     if (currStatus === 'F') {
       nextPart = nextMonth + ': ' + tr.statusPaid;
+    } else if (currUnpaid) {
+      nextPart = nextMonth + ': ' + statusLabel(nextStatus);
     } else if (currStatus === 'F1' && payUrl) {
       nextPart = '<a class="pay-now-btn" href="' + esc(payUrl) + '" target="_blank" rel="noopener">' + nextMonth + ': ' + tr.payNow + '</a>';
     } else if (!nextStatus && payUrl) {
@@ -415,7 +444,7 @@ function showDashboard() {
     } else {
       nextPart = nextMonth + ': ' + statusLabel(nextStatus);
     }
-    html += '<div class="month-info">' + currMonth + ': ' + statusLabel(currStatus) + ' · ' + nextPart + '</div>';
+    html += '<div class="month-info">' + currPart + ' · ' + nextPart + '</div>';
 
     if (isPaid || isPrivate) {
       if (courseSessions.length > 0) {
@@ -472,7 +501,7 @@ function showGuestDashboard(key) {
 }
 
 function toggleSub(el) {
-  var body = el.nextElementSibling;
+  var body = el.parentNode.querySelector('.sub-body');
   var chevron = el.querySelector('.chevron');
   var isOpen = body.classList.contains('open');
   document.querySelectorAll('.sub-body').forEach(function(b){b.classList.remove('open');});
