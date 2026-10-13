@@ -223,6 +223,7 @@ var T = {
     noSessions: 'No sessions available yet',
     tgAnnounce: '<p>📣 <strong>If you haven\u2019t already joined, please make sure to subscribe to our official Telegram channel!</strong></p><p>This is where we share important announcements about all our activities, as well as organizational information regarding initiations related to the courses and special events you are currently registered for or may register for in the future.</p><p>👉 It is important to follow this channel so that you don\u2019t miss any important information, updates, or announcements.</p><p>Join the channel here, if you haven\u2019t already:<br><a href="https://t.me/infonicolaecatrinaro" target="_blank" rel="noopener">https://t.me/infonicolaecatrinaro</a></p><p>We also recommend turning on notifications 🔔 so that you receive important announcements in time.</p>',
     nextTwoNotice: '🔔 The next two courses will be uploaded as soon as they are recorded.',
+    initAnnounce: '<p>🕉️ <strong>For the initiations offered within modules 1, 2 and 3 of the Tibetan Tantric Yoga course, please contact the following instructors:</strong></p><p>📍 Bucharest – Helga<br>📍 Cluj – Florin Curtui<br>📍 Iași – Dan Apostol</p>',
     noSubs: 'No active course subscription found',
     loading: 'Loading ',
     password: 'Password:',
@@ -259,6 +260,7 @@ var T = {
     noSessions: 'Nicio sesiune disponibilă',
     tgAnnounce: '<p>📣 <strong>Dacă nu te-ai alăturat încă, te rugăm să te abonezi la canalul nostru oficial de Telegram!</strong></p><p>Aici publicăm anunțuri importante despre toate activitățile noastre, precum și informații organizatorice privind inițierile legate de cursurile și evenimentele speciale la care ești înscris(ă) sau la care te vei putea înscrie în viitor.</p><p>👉 Este important să urmărești acest canal pentru a nu pierde informații, noutăți sau anunțuri importante.</p><p>Alătură-te canalului aici, dacă nu ai făcut-o deja:<br><a href="https://t.me/infonicolaecatrinaro" target="_blank" rel="noopener">https://t.me/infonicolaecatrinaro</a></p><p>Îți recomandăm să activezi și notificările 🔔 pentru a primi la timp anunțurile importante.</p>',
     nextTwoNotice: '🔔 Următoarele două cursuri vor fi încărcate imediat ce vor fi înregistrate.',
+    initAnnounce: '<p>🕉️ <strong>Pentru inițierile oferite în cadrul modulelor 1, 2 și 3 ale cursului de Yoga Tantrică Tibetană vă rugăm să contactați următorii instructori:</strong></p><p>📍 București – Helga<br>📍 Cluj – Florin Curtui<br>📍 Iași – Dan Apostol</p>',
     noSubs: 'Niciun abonament activ găsit',
     loading: 'Se încarcă ',
     password: 'Parolă:',
@@ -369,6 +371,7 @@ function showDashboard() {
   var html = '';
   // Telegram announcement: auto-hides after 2026-10-08 (delete this block + tgAnnounce/.tg-announce afterwards)
   if (new Date() < new Date(2026, 9, 8)) html += '<div class="tg-announce">' + tr.tgAnnounce + '</div>';
+  html += '<div class="tg-announce">' + tr.initAnnounce + '</div>';
   html += ksCard;
   var hasCourseSubs = false;
   courses.forEach(function(c) {
