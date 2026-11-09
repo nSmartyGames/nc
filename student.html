@@ -123,7 +123,9 @@ a:hover{text-decoration:underline}
     <button class="nav-btn" id="btnEvents" onclick="openPopup('https://nicolaecatrina.com/events-calendar')">Events</button>
     <button class="nav-btn" id="btnOndemand" onclick="openPopup('https://nicolaecatrina.com/en/online-ondemand-classes-and-modules/')">On-demand</button>
     <button class="nav-btn" id="btnOngoing" onclick="openPopup('https://nicolaecatrina.com/en/ongoing-courses-online/')">Ongoing</button>
-  </div>
+    <button class="nav-btn" onclick="sessionStorage.setItem('force_refresh','1'); location.reload();" title="Refresh">↻</button>
+  
+</div>
   <div id="subsList"></div>
 </div>
 
@@ -160,6 +162,8 @@ var student = null;
 var courses = [];
 var sessions = [];
 var ks2026Enrollments = {};
+var yob26Participants = [];
+var hariharaParticipants = [];
 
 var BASE = /^\/app(\/|$)/.test(location.pathname) ? '/app/' : '/';
 
@@ -222,9 +226,11 @@ var T = {
     payNow: 'Pay now',
     noSessions: 'No sessions available yet',
     tgAnnounce: '<p>📣 <strong>If you haven\u2019t already joined, please make sure to subscribe to our official Telegram channel!</strong></p><p>This is where we share important announcements about all our activities, as well as organizational information regarding initiations related to the courses and special events you are currently registered for or may register for in the future.</p><p>👉 It is important to follow this channel so that you don\u2019t miss any important information, updates, or announcements.</p><p>Join the channel here, if you haven\u2019t already:<br><a href="https://t.me/infonicolaecatrinaro" target="_blank" rel="noopener">https://t.me/infonicolaecatrinaro</a></p><p>We also recommend turning on notifications 🔔 so that you receive important announcements in time.</p>',
-    nextTwoNotice: '🔔 The next two courses will be uploaded as soon as they are recorded.',
     initAnnounce: '<p>🕉️ <strong>For the initiations offered within modules 1, 2 and 3 of the Tibetan Tantric Yoga course, please contact the following instructors:</strong></p><p>📍 Bucharest – Helga<br>📍 Cluj – Florin Curtui<br>📍 Iași – Dan Apostol</p>',
+    hariAnnounce: function(l) { var url = l === 'ro' ? 'https://nicolaecatrina.com/ro/ezoterismul-ipostazei-shiva-harihara/' : 'https://nicolaecatrina.com/en/ezoterismul-ipostazei-shiva-harihara/'; return '<p>🕉️ <strong>Our next event: INITIATION INTO THE ESOTERICISM OF THE SHIVA HARIHARA HYPOSTASIS</strong><br>with Nicolae Catrina<br>Live session: November 6–8, 2026, online · Replay session: November 21–22, 2026</p><p style="text-align:justify">For cash payment at our center in Cluj you benefit from a 20% discount. Members of the așezăminte benefit from a 50% discount with cash payment only at our center in Cluj-Napoca.</p><p><a class="pay-now-btn" href="' + url + '" target="_blank" rel="noopener">I want to participate!</a></p>'; },
     noSubs: 'No active course subscription found',
+    loadError: 'Courses could not be loaded right now (temporary connection problem).',
+    retry: 'Try again',
     loading: 'Loading ',
     password: 'Password:',
     copy: 'Copy',
@@ -259,9 +265,11 @@ var T = {
     payNow: 'Plătesc acum',
     noSessions: 'Nicio sesiune disponibilă',
     tgAnnounce: '<p>📣 <strong>Dacă nu te-ai alăturat încă, te rugăm să te abonezi la canalul nostru oficial de Telegram!</strong></p><p>Aici publicăm anunțuri importante despre toate activitățile noastre, precum și informații organizatorice privind inițierile legate de cursurile și evenimentele speciale la care ești înscris(ă) sau la care te vei putea înscrie în viitor.</p><p>👉 Este important să urmărești acest canal pentru a nu pierde informații, noutăți sau anunțuri importante.</p><p>Alătură-te canalului aici, dacă nu ai făcut-o deja:<br><a href="https://t.me/infonicolaecatrinaro" target="_blank" rel="noopener">https://t.me/infonicolaecatrinaro</a></p><p>Îți recomandăm să activezi și notificările 🔔 pentru a primi la timp anunțurile importante.</p>',
-    nextTwoNotice: '🔔 Următoarele două cursuri vor fi încărcate imediat ce vor fi înregistrate.',
     initAnnounce: '<p>🕉️ <strong>Pentru inițierile oferite în cadrul modulelor 1, 2 și 3 ale cursului de Yoga Tantrică Tibetană vă rugăm să contactați următorii instructori:</strong></p><p>📍 București – Helga<br>📍 Cluj – Florin Curtui<br>📍 Iași – Dan Apostol</p>',
+    hariAnnounce: function(l) { var url = l === 'ro' ? 'https://nicolaecatrina.com/ro/ezoterismul-ipostazei-shiva-harihara/' : 'https://nicolaecatrina.com/en/ezoterismul-ipostazei-shiva-harihara/'; return '<p>🕉️ <strong>Următorul nostru eveniment: INIȚIEREA ÎN EZOTERISMUL IPOTAZEI SHIVA HARIHARA</strong><br>cu Nicolae Catrina<br>Sesiunea live: 6–8 noiembrie 2026, online · Sesiunea de reluare: 21–22 noiembrie 2026</p><p style="text-align:justify">Pentru plata cash la centrul nostru din Cluj beneficiați de o reducere de 20%. Persoanele din așezăminte beneficiază de reducerea de 50% cu plata doar cash la centrul nostru din Cluj-Napoca.</p><p><a class="pay-now-btn" href="' + url + '" target="_blank" rel="noopener">Doresc sa particip!</a></p>'; },
     noSubs: 'Niciun abonament activ găsit',
+    loadError: 'Cursurile nu au putut fi încărcate momentan (problemă temporară de conexiune).',
+    retry: 'Reîncearcă',
     loading: 'Se încarcă ',
     password: 'Parolă:',
     copy: 'Copiază',
@@ -307,25 +315,72 @@ function setLang(l) {
 }
 
 
+var loadFailed = false;
+
+// GET a proxy action, retrying transient failures (network, HTTP error, Airtable error body).
+// Throws if the response still lacks `key` after all attempts.
+async function fetchJSON(action, key) {
+  var delays = [0, 800, 2000];
+  var lastErr;
+  for (var i = 0; i < delays.length; i++) {
+    if (delays[i]) await new Promise(function(res){ setTimeout(res, delays[i]); });
+    try {
+      var r = await fetch(PROXY + '?action=' + action, {cache: 'no-store'});
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      var j = await r.json();
+      if (!j || j.error || j.errors || j[key] == null) throw new Error('bad response');
+      return j;
+    } catch(e) { lastErr = e; }
+  }
+  throw lastErr;
+}
+
+var loadGen = 0;
+
+// Fetch all course/session/event data into locals, then publish to globals in one step.
+// A generation counter drops results of a superseded run so concurrent calls never
+// leave the globals half-reset while showDashboard() renders.
 async function loadCourseData() {
+  var gen = ++loadGen;
+  var CACHE_KEY = 'nc_student_cache';
+  sessionStorage.removeItem(CACHE_KEY);
+  try { sessionStorage.removeItem('force_refresh'); } catch(e){}
+  var L = {courses: [], sessions: [], ks: {}, yob: [], hari: [], failed: false};
   try {
-    var cr = await fetch(PROXY + '?action=courses').then(function(r){return r.json();});
-    courses = (cr.records || []).map(function(r){
+    var cr = await fetchJSON('courses', 'records');
+    L.courses = cr.records.map(function(r){
       var f = r.fields || {};
       return {id: f.id || '', label: f.label || '', groups: (f.groups || 'All').split(',')};
     });
-  } catch(e) { courses = []; }
+  } catch(e) { L.failed = true; }
   try {
-    var sr = await fetch(PROXY + '?action=sessions').then(function(r){return r.json();});
-    sessions = (sr.records || []).map(function(r){
+    var sr = await fetchJSON('sessions', 'records');
+    L.sessions = sr.records.map(function(r){
       var f = r.fields || {};
       return {id: f.id || '', session: f.session || '', link: f.link || '', email: (f.email || '').toLowerCase()};
     });
-  } catch(e) { sessions = []; }
+  } catch(e) { L.failed = true; }
   try {
     var kr = await fetch(PROXY + '?action=ks2026').then(function(r){return r.json();});
-    ks2026Enrollments = kr.enrollments || {};
-  } catch(e) { ks2026Enrollments = {}; }
+    L.ks = kr.enrollments || {};
+  } catch(e) {}
+  try {
+    var yr = await fetch(PROXY + '?action=yob26_read').then(function(r){return r.json();});
+    L.yob = (yr.rows || []).filter(function(row){
+      var tax = (row.tax || '').trim().toLowerCase();
+      return tax !== '' && tax !== 'pending';
+    }).map(function(row){ return (row.email || '').toLowerCase(); });
+  } catch(e) {}
+  // harihara.csv has: name,email,tax,session,notes,lr,initiere
+  try {
+    var hr = await fetch(PROXY + '?action=harihara_read').then(function(r){return r.json();});
+    var hrData = hr.records || hr.rows || [];
+    L.hari = (hrData || []).map(function(r){ return (r.email || '').toLowerCase(); }).filter(Boolean);
+  } catch(e) {}
+  if (gen !== loadGen) return false; // superseded by a newer load
+  courses = L.courses; sessions = L.sessions; ks2026Enrollments = L.ks;
+  yob26Participants = L.yob; hariharaParticipants = L.hari; loadFailed = L.failed;
+  return true;
 }
 
 function showDashboard() {
@@ -351,9 +406,15 @@ function showDashboard() {
 
   var studentEmail = (f.email || '').toLowerCase();
   var studentNote = (f.note || '').trim();
+  var isYobParticipant = yob26Participants.indexOf(studentEmail) >= 0;
   var ksData = ks2026Enrollments[studentEmail] || {};
   var ksSessions = ksData.sessions || [];
   var ksTax = ksData.tax || '';
+  // Check if student is already subscribed toharihara initiation
+  var isHariharaSubscriber = hariharaParticipants.indexOf(studentEmail) >= 0;
+  var showHarihara = isHariharaSubscriber;
+  var btnHarihara = document.getElementById('btnHarihara');
+  if (btnHarihara) btnHarihara.style.display = showHarihara ? '' : 'none';
   var isKsPaid = ksTax && ksTax !== 'pending';
   var isKsEnrolled = ksSessions.length > 0 && isKsPaid;
   var hasLive   = ksSessions.indexOf('live')   >= 0;
@@ -372,6 +433,12 @@ function showDashboard() {
   // Telegram announcement: auto-hides after 2026-10-08 (delete this block + tgAnnounce/.tg-announce afterwards)
   if (new Date() < new Date(2026, 9, 8)) html += '<div class="tg-announce">' + tr.tgAnnounce + '</div>';
   html += '<div class="tg-announce">' + tr.initAnnounce + '</div>';
+  html += '<div class="tg-announce" style="text-align:center">' + tr.hariAnnounce(lang) + '</div>';
+  if (showHarihara) {
+    html += '<div class="tg-announce" style="text-align:center">' +
+      '<a class="pay-now-btn" href="harihara-initiation.html?n=' + encodeURIComponent(name||'') + '&e=' + encodeURIComponent(email||'') + '" onclick="event.stopPropagation(); openPopup(this.href); return false;" target="_blank" rel="noopener">Doresc sa particip la initierea Harihara Mantra</a>' +
+      '</div>';
+  }
   html += ksCard;
   var hasCourseSubs = false;
   courses.forEach(function(c) {
@@ -387,10 +454,20 @@ function showDashboard() {
     var isPaid = currLetter === 'P' || currLetter === 'F' || currLetter === 'G';
     var isPrivate = !isPaid && studentNote.length > 0;
 
-    var groupId = c.id + '-G' + (sub.G || '');
+    var groupOver = (c.id === 'AL' && sub.G === '4');
+    if (groupOver) statusText = (lang === 'en' ? 'Closed' : 'Încheiat');
+    var statusClass = groupOver ? 'st-S' : ('st-' + currLetter);
+    var isWorkshop = (c.groups && c.groups.some(function(g){return g.toLowerCase().indexOf('workshop')>=0;}));
+    var showSessions = groupOver ? true : (isPaid || isPrivate || isWorkshop);
+    var groupId = isWorkshop ? c.id : (c.id + '-G' + (sub.G || ''));
     var courseSessions = [];
-    if (isPaid && sub.G) {
-      var allGroupSess = sessions.filter(function(s){ return s.id === groupId; });
+    if (showSessions) {
+      if (isWorkshop) {
+        courseSessions = sessions.filter(function(s) {
+          return s.id.indexOf(c.id) === 0 && (!s.email || s.email === studentEmail);
+        });
+      } else if (sub.G) {
+        var allGroupSess = sessions.filter(function(s){ return s.id === groupId; });
       var privateMap = {};
       allGroupSess.forEach(function(s){
         if(s.email && s.email === studentEmail) privateMap[s.session] = true;
@@ -402,10 +479,11 @@ function showDashboard() {
           courseSessions.push(s);
         }
       });
-    } else if (isPrivate) {
+    } else if (isPrivate && !groupOver) {
       courseSessions = sessions.filter(function(s){
         return s.id.indexOf(c.id) === 0 && s.email === studentEmail;
       });
+    }
     }
     courseSessions.sort(function(a, b) {
       var na = parseInt((a.session || '').replace(/\D/g,'')) || 0;
@@ -424,32 +502,40 @@ function showDashboard() {
     html += '<span class="chevron">▶</span>';
     html += '</div>';
     html += '</div>';
-    if (c.id === 'YTT-M3' && String(sub.G) === '1') {
-      html += '<div class="course-notice">' + tr.nextTwoNotice + '</div>';
-    }
     html += '<div class="sub-body">';
     var payUrl = COURSE_PAY_URLS[c.id];
-    var currUnpaid = !currStatus && payUrl;
+    var currUnpaid = (!groupOver) && !currStatus && payUrl;
     var currPart, nextPart;
-    if (currUnpaid) {
+    if (isWorkshop) {
+      currPart = '';
+      nextPart = '';
+    } else if (groupOver) {
+      currPart = (lang === 'en' ? 'Closed' : 'Încheiat');
+      nextPart = (lang === 'en' ? 'Closed' : 'Încheiat');
+    } else if (currUnpaid) {
       currPart = '<a class="pay-now-btn" href="' + esc(payUrl) + '" target="_blank" rel="noopener">' + currMonth + ': ' + tr.payNow + '</a>';
     } else {
       currPart = currMonth + ': ' + statusLabel(currStatus);
     }
-    if (currStatus === 'F') {
+    if (isWorkshop) {
+      nextPart = '';
+    } else if (groupOver) {
+      // Keep currPart from first block; nextPart = 'Incheiat' for groupOver
+      nextPart = (lang === 'en' ? 'Closed' : 'Încheiat');
+    } else if (currStatus === 'F') {
       nextPart = nextMonth + ': ' + tr.statusPaid;
     } else if (currUnpaid) {
       nextPart = nextMonth + ': ' + statusLabel(nextStatus);
-    } else if (currStatus === 'F1' && payUrl) {
+    } else if (groupOver ? false : (currStatus === 'F1' && payUrl)) {
       nextPart = '<a class="pay-now-btn" href="' + esc(payUrl) + '" target="_blank" rel="noopener">' + nextMonth + ': ' + tr.payNow + '</a>';
-    } else if (!nextStatus && payUrl) {
+    } else if (groupOver ? false : (!nextStatus && payUrl)) {
       nextPart = '<a class="pay-now-btn" href="' + esc(payUrl) + '" target="_blank" rel="noopener">' + nextMonth + ': ' + tr.payNow + '</a>';
     } else {
       nextPart = nextMonth + ': ' + statusLabel(nextStatus);
     }
-    html += '<div class="month-info">' + currPart + ' · ' + nextPart + '</div>';
+    html += '<div class="month-info">' + ((groupOver ? (lang === 'en' ? 'Closed' : 'Încheiat') : (isWorkshop ? '' : (currPart ? (currPart + ' · ' + nextPart) : '')))) + '</div>';
 
-    if (isPaid || isPrivate) {
+    if ((isPaid || isPrivate || groupOver) && showSessions) {
       if (courseSessions.length > 0) {
         var textSessions = courseSessions.filter(function(s){ return !s.link || s.link === '#'; });
         var linkSessions  = courseSessions.filter(function(s){ return s.link && s.link !== '#'; });
@@ -464,6 +550,8 @@ function showDashboard() {
           html += '</div>';
         }
         html += '<div class="player-box" id="pb_' + c.id.replace(/[^a-zA-Z0-9]/g,'_') + '"></div>';
+      } else if (groupOver && !isPaid && courseSessions.length === 0) {
+        html += '<div class="no-sessions">' + (lang === 'en' ? 'Group finished' : 'Grup încheiat') + '</div>';
       } else if (isPaid) {
         html += '<div class="no-sessions">' + tr.noSessions + '</div>';
       }
@@ -473,8 +561,16 @@ function showDashboard() {
     html += '</div>';
   });
 
-  if (!hasCourseSubs) html += '<div class="no-sessions" style="text-align:center;padding:30px">' + tr.noSubs + '</div>';
+  if (loadFailed) {
+    html += '<div class="tg-announce" style="text-align:center;border-color:#8a2a2a;color:#e07070">' + tr.loadError +
+      '<p style="margin-top:10px"><button class="pay-now-btn" onclick="retryLoad()">' + tr.retry + '</button></p></div>';
+  } else if (!hasCourseSubs) html +='<div class="no-sessions" style="text-align:center;padding:30px">' + tr.noSubs + '</div>';
   document.getElementById('subsList').innerHTML = html;
+}
+
+function retryLoad() {
+  document.getElementById('subsList').innerHTML = '<div class="no-sessions" style="text-align:center;padding:30px">⏳</div>';
+  loadCourseData().then(showDashboard);
 }
 
 function showGuestDashboard(key) {
@@ -627,6 +723,8 @@ async function sendContactEmail() {
     if (!cached) { window.location.href = BASE + 'login.html'; return; }
     student = JSON.parse(cached);
     var code = sessionStorage.getItem('loginCode');
+    // Load dashboard immediately; server validation updates student in background
+    loadCourseData().then(function(ok){ if (ok) showDashboard(); });
     if (code) {
       fetch(PROXY + '?action=login', {
         method: 'POST', headers: {'Content-Type':'application/json'},
@@ -635,17 +733,14 @@ async function sendContactEmail() {
         if (res.ok && res.student && !res.isAdmin) {
           student = res.student;
           sessionStorage.setItem('student', JSON.stringify(student));
-          return loadCourseData().then(showDashboard);
-        } else {
+          // Re-render with fresh server data (student record + sessions)
+          loadCourseData().then(function(ok){ if (ok) showDashboard(); });
+        } else if (!(res.ok && res.student && !res.isAdmin)) {
           sessionStorage.removeItem('loginCode');
           sessionStorage.removeItem('student');
           window.location.href = BASE + 'login.html';
         }
-      }).catch(function() {
-        if (student) loadCourseData().then(showDashboard);
-      });
-    } else {
-      loadCourseData().then(showDashboard);
+      }).catch(function() { /* server unreachable; stay with cached student */ });
     }
   } catch(e) { window.location.href = BASE + 'login.html'; }
 })();
