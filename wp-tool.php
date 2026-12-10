@@ -115,6 +115,16 @@ case 'update_post': {
     wpt_out(wpt_post_payload(get_post($id)));
 }
 
+case 'search_posts': {
+    $type = !empty($_GET['type']) ? $_GET['type'] : 'any';
+    $found = get_posts(array('post_type' => $type, 'post_status' => 'any', 's' => $_GET['s'] ?? '', 'numberposts' => 30));
+    $out = array();
+    foreach ($found as $p) {
+        $out[] = array('id' => $p->ID, 'type' => $p->post_type, 'status' => $p->post_status, 'slug' => $p->post_name, 'title' => $p->post_title, 'link' => get_permalink($p->ID));
+    }
+    wpt_out(array('posts' => $out));
+}
+
 case 'get_revisions': {
     $id = (int)($_GET['id'] ?? 0);
     if (!$id || !get_post($id)) wpt_err('not found', 404);
@@ -181,6 +191,31 @@ case 'find_products': {
         $out[] = array('id' => $prod->get_id(), 'name' => $prod->get_name(), 'status' => $prod->get_status(), 'price' => $prod->get_price(), 'sku' => $prod->get_sku());
     }
     wpt_out(array('products' => $out, 'currency' => get_woocommerce_currency()));
+}
+
+case 'orders_by_product': {
+    if (!function_exists('wc_get_orders')) wpt_err('WooCommerce not loaded', 500);
+    $pid = (int)($_GET['product_id'] ?? 0);
+    if (!$pid) wpt_err('product_id required');
+    $args = array('limit' => 100, 'status' => array('processing', 'completed', 'on-hold'), 'orderby' => 'date', 'order' => 'DESC');
+    if (!empty($_GET['after'])) $args['date_created'] = '>' . strtotime($_GET['after']);
+    $orders = wc_get_orders($args);
+    $out = array();
+    foreach ($orders as $order) {
+        foreach ($order->get_items() as $item) {
+            if ((int)$item->get_product_id() === $pid) {
+                $out[] = array(
+                    'order_id' => $order->get_id(),
+                    'date'     => $order->get_date_created() ? $order->get_date_created()->date('Y-m-d H:i:s') : '',
+                    'status'   => $order->get_status(),
+                    'name'     => trim($order->get_billing_first_name() . ' ' . $order->get_billing_last_name()),
+                    'email'    => $order->get_billing_email(),
+                );
+                break;
+            }
+        }
+    }
+    wpt_out(array('orders' => $out));
 }
 
 case 'create_product': {

@@ -29,6 +29,9 @@ tbody tr:hover td{background:#0d1e30}
 .tx-eeb{background:#0f2a1a;color:#5ec87a}
 .tx-eb{background:#1a2a0f;color:#a0c850}
 .tx-regular{background:#1a2030;color:#60a0d0}
+.tx-lei{background:#2a1a0f;color:#e0a050}
+.lr-btn{background:none;border:1px solid #2a4a66;color:#4a7a9a;border-radius:3px;padding:2px 8px;font-size:12px;cursor:pointer;font-family:inherit}
+.lr-btn.on{background:#0f2a3a;color:#5ab0e0;border-color:#5ab0e0}
 .tx-G{background:#1a1230;color:#a07ed0}
 .tx-P{background:#2a1e00;color:#e0a040}
 .tx-e{color:#333;font-size:12px}
@@ -74,6 +77,8 @@ select option{background:#0d1e30}
       <option value="eeb">Early early bird — €120</option>
       <option value="eb">Early bird — €160</option>
       <option value="regular">Regular — €200</option>
+      <option value="100lei">L+R — 100 lei (live/in-person only)</option>
+      <option value="1049lei">Replay — 1049 lei (full)</option>
       <option value="G">G (gratis)</option>
       <option value="pending">pending</option>
       <option value="">— unpaid</option>
@@ -104,6 +109,8 @@ select option{background:#0d1e30}
       <th>Email</th>
       <th>Tax</th>
       <th>Notes</th>
+      <th>Initiere</th>
+      <th id="thLR" style="display:none;cursor:pointer;white-space:nowrap" onclick="toggleLR()">L+R <span id="lrArrow"></span></th>
     </tr>
   </thead>
   <tbody id="tbody"></tbody>
@@ -119,7 +126,9 @@ if (!sessionStorage.getItem('adminAuth')) {
   window.location.href = /^\/app(\/|$)/.test(location.pathname) ? '/app/' : '/';
 }
 
-var data = [], tab = 'inperson';
+var data = [], tab = 'inperson', lrSort = 0;
+
+function toggleLR() { lrSort = lrSort === -1 ? 1 : -1; render(); }
 
 function sy(m) { document.getElementById('sy').textContent = m; }
 function esc(s) { return (s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
@@ -129,13 +138,17 @@ function txBadge(t) {
   if (t === 'eeb')                       return '<span class="tx tx-eeb">EEB €120</span>';
   if (t === 'eb')                        return '<span class="tx tx-eb">EB €160</span>';
   if (t === 'regular')                   return '<span class="tx tx-regular">Regular €200</span>';
+  if (t === '100lei')                    return '<span class="tx tx-lei">100 lei</span>';
+  if (t === '1049lei')                   return '<span class="tx tx-lei">1049 lei</span>';
   if (t === 'G')                         return '<span class="tx tx-G">G</span>';
   if (t.toLowerCase() === 'pending')     return '<span class="tx tx-P">pending</span>';
   if (!t)                                return '<span class="tx-e">—</span>';
   return '<span class="tx tx-P">' + esc(t) + '</span>';
 }
 
-function isPaid(t) { t=(t||'').trim(); return t==='eeb'||t==='eb'||t==='regular'||t==='G'||t==='pending'; }
+function isPaid(t) { t=(t||'').trim(); return t==='eeb'||t==='eb'||t==='regular'||t==='100lei'||t==='1049lei'||t==='G'||t==='pending'; }
+
+function isReplayVisible(r) { return r.session === 'replay' || !!r.lr; }
 
 function setTab(t) {
   tab = t;
@@ -148,7 +161,10 @@ function setTab(t) {
 function render() {
   var sn = document.getElementById('sN').value.trim().toLowerCase();
   var se = document.getElementById('sE').value.trim().toLowerCase();
-  var cur = data.filter(function(r){ return r.session === tab; });
+  var hasLR = tab === 'live' || tab === 'inperson';
+  var cur = tab === 'replay'
+    ? data.filter(isReplayVisible)
+    : data.filter(function(r){ return r.session === tab; });
   var vis = cur.filter(function(r){
     if (sn && r.name.toLowerCase().indexOf(sn)  < 0) return false;
     if (se && r.email.toLowerCase().indexOf(se) < 0) return false;
@@ -156,7 +172,7 @@ function render() {
   });
   var ic = data.filter(function(r){ return r.session==='inperson'; }).length;
   var lc = data.filter(function(r){ return r.session==='live';     }).length;
-  var rc = data.filter(function(r){ return r.session==='replay';   }).length;
+  var rc = data.filter(isReplayVisible).length;
   document.getElementById('cntI').textContent = ic ? '('+ic+')' : '';
   document.getElementById('cntL').textContent = lc ? '('+lc+')' : '';
   document.getElementById('cntR').textContent = rc ? '('+rc+')' : '';
@@ -164,30 +180,50 @@ function render() {
   var paid = cur.filter(function(r){ return isPaid(r.tax); }).length;
   var pend = cur.filter(function(r){ return (r.tax||'').trim().toLowerCase()==='pending'; }).length;
   var unp  = cur.filter(function(r){ return !(r.tax||'').trim(); }).length;
-  var sl   = 'Total: <b>'+cur.length+'</b> &nbsp; Paid/Gratis: <b>'+paid+'</b>';
+  var sl   = 'Total: <b>'+cur.length+'</b>';
+  if (tab === 'replay') {
+    var nR  = cur.filter(function(r){ return r.session==='replay'; }).length;
+    var nLR = cur.length - nR;
+    sl += ' ('+nR+' replay + '+nLR+' L+R)';
+  }
+  sl += ' &nbsp; Paid/Gratis: <b>'+paid+'</b>';
   if (pend) sl += ' &nbsp; Pending: <b>'+pend+'</b>';
   if (unp)  sl += ' &nbsp; Unpaid: <b>'+unp+'</b>';
   document.getElementById('statLine').innerHTML = sl;
 
+  if (hasLR && lrSort) {
+    vis = vis.map(function(r, i){ return {r:r, i:i}; })
+      .sort(function(a,b){ return ((a.r.lr?1:0)-(b.r.lr?1:0))*lrSort || a.i-b.i; })
+      .map(function(x){ return x.r; });
+  }
+  var isLive = hasLR;
+  document.getElementById('thLR').style.display = isLive ? '' : 'none';
+  document.getElementById('lrArrow').textContent = lrSort === 1 ? '▲' : lrSort === -1 ? '▼' : '';
   var html = '';
   vis.forEach(function(r, i) {
     var idx = data.indexOf(r);
+    var lrBadge = (tab === 'replay' && r.session !== 'replay')
+      ? ' <span class="tx tx-lei" title="'+esc((typeof SESSION_LABELS !== 'undefined' && SESSION_LABELS[r.session]) || r.session)+'">L+R</span>'
+      : '';
     html += '<tr data-idx="'+idx+'"><td style="text-align:center;padding:4px"><button onclick="deleteRow('+idx+',event)" style="background:none;border:none;color:#4a2a2a;font-size:15px;cursor:pointer;padding:2px 6px;border-radius:3px;line-height:1" onmouseover="this.style.color=\'#e05050\'" onmouseout="this.style.color=\'#4a2a2a\'">✕</button></td><td class="num">'+(i+1)+'</td>'
-          + '<td data-field="name">'+esc(r.name)+'</td>'
+          + '<td data-field="name">'+esc(r.name)+lrBadge+'</td>'
           + '<td data-field="email" style="opacity:.8;font-size:13px">'+esc(r.email)+' <button class="xfer-btn" onclick="event.stopPropagation();transferMenuBtn(this)" title="Move/copy session">⇄</button></td>'
           + '<td data-field="tax">'+txBadge(r.tax)+'</td>'
-          + '<td data-field="notes" class="note-cell">'+esc(r.notes)+'</td></tr>';
+          + '<td data-field="notes" class="note-cell">'+esc(r.notes)+'</td>'
+          + '<td class="note-cell">'+(r.initiere ? '<span class="tx tx-eeb">'+esc(r.initiere)+'</span>' : '')+'</td>'
+          + (isLive ? '<td style="text-align:center"><button class="lr-btn'+(r.lr?' on':'')+'" onclick="toggleLRRow('+idx+',event)" title="Also replay (100 lei)">L+R</button></td>' : '')
+          + '</tr>';
   });
   document.getElementById('tbody').innerHTML = html ||
-    '<tr><td colspan="6" style="text-align:center;padding:20px;color:#1a4a6a">No results</td></tr>';
+    '<tr><td colspan="8" style="text-align:center;padding:20px;color:#1a4a6a">No results</td></tr>';
 }
 
 function copyPaid() {
   var emails = data
-    .filter(function(r){ return r.session===tab && isPaid(r.tax); })
+    .filter(function(r){ return (tab === 'replay' ? isReplayVisible(r) : r.session === tab) && (r.tax||'').trim(); })
     .map(function(r){ return r.email.trim(); })
     .filter(Boolean).join(';');
-  if (!emails) { sy('No paid emails for this session'); return; }
+  if (!emails) { sy('No paid emails'); return; }
   navigator.clipboard.writeText(emails).then(function(){
     sy('Copied ' + emails.split(';').length + ' emails');
     setTimeout(function(){ sy(''); }, 3000);
@@ -239,7 +275,7 @@ async function load() {
   } catch(e) { sy('Load failed: '+e.message); }
 }
 
-var TAX_OPTS = ['eeb','eb','regular','G','G-Evi','pending',''];
+var TAX_OPTS = ['eeb','eb','regular','100lei','1049lei','G','G-Evi','pending',''];
 
 function makeEditable(td, r, field, idx) {
   if (td.querySelector('input,select')) return;
@@ -252,7 +288,7 @@ function makeEditable(td, r, field, idx) {
     TAX_OPTS.forEach(function(v) {
       var o = document.createElement('option');
       o.value = v;
-      o.textContent = v || '— unpaid';
+      o.textContent = v === '100lei' ? '100 lei' : v === '1049lei' ? '1049 lei' : (v || '— unpaid');
       if (v === oldVal) o.selected = true;
       el.appendChild(o);
     });
@@ -354,6 +390,24 @@ document.getElementById('tbody').addEventListener('click', function(e) {
   makeEditable(td, r, field, idx);
 });
 
+
+function toggleLRRow(idx, e) {
+  e.stopPropagation();
+  var r = data[idx];
+  if (!r) return;
+  var old = r.lr ? 1 : 0;
+  r.lr = old ? 0 : 1;
+  render();
+  fetch(PROXY + '?action=yob26_edit', {
+    method: 'POST', headers: {'Content-Type':'application/json'},
+    body: JSON.stringify({
+      orig_idx: idx, orig_email: r.email, orig_name: r.name, orig_session: r.session,
+      name: r.name, email: r.email, tax: r.tax, session: r.session, notes: r.notes, lr: r.lr
+    })
+  }).then(function(res){ return res.json(); }).then(function(j){
+    if (j.error) { sy('Save error: ' + j.error); r.lr = old; render(); }
+  }).catch(function(e){ sy('Save error: '+e.message); r.lr = old; render(); });
+}
 
 async function deleteRow(idx, e) {
   e.stopPropagation();

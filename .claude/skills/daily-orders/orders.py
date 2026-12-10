@@ -45,11 +45,17 @@ def scan(days=2):
             flag = f"course unclear — student has: {', '.join(o['course_candidates'])} (check fee/nota by hand)"
         elif o["course"] == "KS26":
             flag = f"ALREADY IN ks26.csv (session={o.get('session')!r})" if c.get("already_paid") else f"new — session={o.get('session')!r}"
+        elif o["course"] == "YOB":
+            flag = f"ALREADY IN yob26.csv (session={o.get('session')!r})" if c.get("already_paid") else f"new — session={o.get('session')!r}"
+        elif o["course"] == "HARI":
+            flag = f"ALREADY IN harihara.csv (session={o.get('session')!r})" if c.get("already_paid") else f"new — session={o.get('session')!r}"
         elif not c.get("student_exists"): flag = "NEW student"
         elif not c.get("has_course"):     flag = f"no {o['course']} sub (curr courses differ)"
         elif c.get("already_paid"):       flag = f"ALREADY PAID {o.get('target','next')}={c.get(o.get('target','next'))!r} (leave unchecked)"
         else:                             flag = f"ok curr={c.get('curr')!r} G={c.get('group')!r}"
         if o.get("course_source") == "inferred_from_student": flag += "  [course inferred from Student table]"
+        if o.get("course_source") == "inferred_from_yob": flag += "  [course inferred from yob26.csv]"
+        if o.get("course_source") == "inferred_from_harihara": flag += "  [course inferred from harihara.csv]"
         flag += f"  -> {o.get('target','next')}" + (f" ({o['month']})" if o.get("month") else "")
         if o.get("month_warn"): flag += f"  WARN: {o['month_warn']}"
         if o.get("flagged"): flag = "[FLAGGED] " + flag
@@ -66,6 +72,34 @@ def insert(arg):
                                          "tax": str(row.get("tax", "")), "session": row.get("session", "live"),
                                          "notes": row.get("notes", "")})
                 print(f"{r.get('action','?'):8} {row['email']:34} {'KS26':8} "
+                      f"{row.get('session','live')}")
+            elif row.get("course") == "YOB":
+                # YOB replay: live/inperson participant buying replay gets a
+                # 'replay' row with 100lei tax. A NEW replay-only subscription
+                # (no prior live/inperson row) gets 1049lei (full amount).
+                # The original live/inperson row is never touched (email+session dedupe).
+                _chk = row.get("check", {}) or {}
+                _tax = str(row.get("tax", "") or "") or ("100lei" if _chk.get("student_exists") else "1049lei")
+                r = call("yob26_upsert", {"name": row.get("name", ""), "email": row["email"],
+                                          "tax": _tax,
+                                          "session": row.get("session", "replay") or "replay",
+                                          "notes": row.get("notes", "")})
+                print(f"{r.get('action','?'):8} {row['email']:34} {'YOB':8} "
+                      f"{row.get('session','replay')}")
+            elif row.get("course") == "HARI":
+                # HARI: live (Nov 6-8) vs replay (Nov 21-22) products carry the tier in
+                # the amount paid — 587lei early bird, 748lei standard. A live
+                # participant buying replay gets a SECOND 'replay' row at full price.
+                # The original live row is never touched (email+session dedupe).
+                _tax = str(row.get("tax", "") or "")
+                if not _tax:
+                    _tot = str(row.get("total", "") or "")
+                    _tax = "eb" if "587" in _tot else "regular"
+                r = call("harihara_upsert", {"name": row.get("name", ""), "email": row["email"],
+                                             "tax": _tax,
+                                             "session": row.get("session", "live") or "live",
+                                             "notes": row.get("notes", "")})
+                print(f"{r.get('action','?'):8} {row['email']:34} {'HARI':8} "
                       f"{row.get('session','live')}")
             else:
                 r = call("upsert_sub", {"name": row.get("name", ""), "email": row["email"],

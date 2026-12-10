@@ -46,8 +46,17 @@ function at($method, $path, $body = null) {
     if ($body !== null) {
         curl_setopt($ch, CURLOPT_POSTFIELDS, json_encode($body));
     }
-    $result = curl_exec($ch);
-    $error  = curl_error($ch);
+    curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 10);
+    curl_setopt($ch, CURLOPT_TIMEOUT, 30);
+    // GETs are safe to retry: Airtable rate-limits (429, 5 req/s per base) and has transient 5xx
+    $tries = ($method === 'GET') ? 3 : 1;
+    for ($i = 0; $i < $tries; $i++) {
+        if ($i) usleep($i * 700000);
+        $result = curl_exec($ch);
+        $error  = curl_error($ch);
+        $code   = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        if (!$error && $code != 429 && $code < 500) break;
+    }
     curl_close($ch);
     if ($error) return json_encode(array('error' => $error));
     return $result;
@@ -60,11 +69,29 @@ function atAll($path_base) {
     do {
         $path   = $path_base . ($offset ? '&offset=' . urlencode($offset) : '');
         $result = json_decode(at('GET', $path), true);
+        if (!is_array($result)) return array('error' => 'Bad response from Airtable');
         if (isset($result['error']) || isset($result['errors'])) return $result;
         $records = array_merge($records, $result['records'] ?? array());
         $offset  = $result['offset'] ?? null;
     } while ($offset);
     return array('records' => $records);
+}
+
+// ── Simple file cache for hot read endpoints (reduces Airtable concurrent load) ──
+function ncCacheFile($key) { return __DIR__ . '/cache_' . preg_replace('/[^a-z0-9_]/', '', $key) . '.json'; }
+function ncCacheGet($key, $ttl) {
+    $f = ncCacheFile($key);
+    if (!is_file($f)) return null;
+    if (time() - filemtime($f) > $ttl) return null;
+    $d = @file_get_contents($f);
+    return ($d === false) ? null : $d;
+}
+function ncCacheSet($key, $data) {
+    @file_put_contents(ncCacheFile($key), $data, LOCK_EX);
+}
+function ncCacheClear($key) {
+    $f = ncCacheFile($key);
+    if (is_file($f)) @unlink($f);
 }
 
 
@@ -75,7 +102,7 @@ $TBL_SS = 'tblCkiOttKop525yY'; // Sessions
 
 // Field queries
 $FC = 'fields[]=fldQ7kSY1KZ2bTska&fields[]=fldqdzbMbgMf4fVU4&fields[]=fld4OYOz8TD70oFjP';
-$FS = 'fields[]=fldTKQVFs3vrMrwWA&fields[]=fld4Lx0LL4sfYOyy7&fields[]=fld03gdtFjOIkn7wB&fields[]=fldUvZSA5jTlsLQFH&fields[]=fldl4zBz2wxOtsBkR&fields[]=fldzXA61F6oOzodW6';
+$FS = 'fields[]=fldTKQVFs3vrMrwWA&fields[]=fld4Lx0LL4sfYOyy7&fields[]=fld03gdtFjOIkn7wB&fields[]=fldUvZSA5jTlsLQFH&fields[]=fldl4zBz2wxOtsBkR';
 $FSS = 'fields[]=fldfJXk0duawFD6mR&fields[]=fldgtWrqar4zhAZYJ&fields[]=fldp8IWdYZVQFQlWN&fields[]=fldTu1RdOGl8wMsBw';
 
 // ── Email parse helper ────────────────────────────────────────────────────────
@@ -205,8 +232,12 @@ function ncParseOrder($subj, $body) {
     $prod = '';
     if (preg_match('/(?:Pre[țt]|Price)\s+(.*?)\s+(?:Sub-?total|Subtotal)/iu', $flat, $m))
         $prod = preg_replace('/\s+1 lei [\d.,]+$/', '', $m[1]);
-    // Total (last occurrence)
-    if (preg_match_all('/Total:\s*lei\s*([\d.,]+)/i', $flat, $m)) $o['total'] = end($m[1]);
+    // Total (last occurrence — "Total: 200 lei" / "Total: 200,00 lei" / "Total: lei 200")
+    if (preg_match_all('/\bTotal\s*:([^\n]{0,60})/i', $flat, $tm)) {
+        foreach ($tm[1] as $seg) {
+            if (preg_match('/([\d][\d.,]*)/', $seg, $n)) $o['total'] = $n[1];
+        }
+    }
     // Nota
     if (preg_match('/(?:Not[ăa]|Note):\s*(.+?)\s*(?:Adres[ăa] de facturare|Billing address)/iu', $flat, $m))
         $o['nota'] = trim($m[1]);
@@ -216,6 +247,10 @@ function ncParseOrder($subj, $body) {
     if      (preg_match('/iching|i ching/', $hay))                       $o['course'] = 'I Ching';
     elseif  (preg_match('/kashmir|ks\s*26|replay session for live subscription|sesiune de revizionare pentru cei care au participat live/', $hay))
                                                                           $o['course'] = 'KS26';
+    elseif  (preg_match('/hari[\s\-]*hara|shiva\s*harihara/', $hay))
+                                                                          $o['course'] = 'HARI';
+    elseif  (preg_match('/\byob\b|yoga\s*(of\s*)?beauty|yoga\s*frumuse|frumuse|euriella|mayavin|ai participat live/', $hay))
+                                                                          $o['course'] = 'YOB';
     elseif  (preg_match('/alchim/', $hay))                               $o['course'] = 'AL';
     elseif  (preg_match('/tibetan\s*tantric|\btty.?m3\b/', $hay))        $o['course'] = 'TTY-M3';
     elseif  (preg_match('/m3|modul(?:ul)? 3|module 3/', $hay))           $o['course'] = 'YTT-M3';
@@ -229,6 +264,27 @@ function ncParseOrder($subj, $body) {
             $o['session'] = 'both';
         elseif (preg_match('/replay|reaudi|reluare/i', $prod . ' ' . $o['nota']))
             $o['session'] = 'replay';
+        else
+            $o['session'] = 'live';
+    }
+    // HARI (Shiva Harihara workshop, online only) — "sesiunea live" vs
+    // "reluare pe baza înregistrărilor" products map to live/replay rows in
+    // harihara.csv (same mechanics as YOB, no inperson session).
+    if ($o['course'] === 'HARI') {
+        if (preg_match('/replay|reaudi|reviz|reluare|inregistr/i', $prod . ' ' . $o['nota']))
+            $o['session'] = 'replay';
+        else
+            $o['session'] = 'live';
+    }
+    // YOB — replay-access orders ("Ai participat live si vrei acces la inregistrari",
+    // "YOB 2026 replay session", "Revizionare Yoga Frumusetii", etc.) always grant the
+    // replay session → saved as a second 'replay' row with 100lei tax in yob26.csv, so a
+    // live/inperson participant also shows up in the Replay list (yob2026.html).
+    if ($o['course'] === 'YOB') {
+        if (preg_match('/replay|reaudi|reviz|reluare|inregistr/i', $prod . ' ' . $o['nota']))
+            $o['session'] = 'replay';
+        elseif (preg_match('/\binperson\b|mayavin|la mayavin/i', $prod . ' ' . $o['nota']))
+            $o['session'] = 'inperson';
         else
             $o['session'] = 'live';
     }
@@ -528,6 +584,59 @@ function ncKs26Upsert($name, $email, $tax, $session, $notes, $rudra) {
     foreach($urows as $ur) fputcsv($ufh,$ur); fclose($ufh);
     return ['ok'=>true,'action'=>$uact];
 }
+// ── YOB upsert (email+session dedupe, like KS26) ─────────────────────────────
+// A live/inperson participant buying replay gets a SECOND 'replay' row with 100lei
+// tax so they show up in the Replay list too — the original row is never touched.
+function ncYobUpsert($name, $email, $tax, $session, $notes) {
+    $unm  = str_replace(["\n","\r"], '', trim($name));
+    $uem  = strtolower(str_replace(["\n","\r"], '', trim($email)));
+    $utax = str_replace(["\n","\r"], '', trim($tax)) ?: '100lei';
+    $uses = strtolower(str_replace(["\n","\r"], '', trim($session))) ?: 'replay';
+    $unto = str_replace(["\n","\r"], '', trim($notes));
+    if (!$uem) return ['error' => 'Email required'];
+    $uf = __DIR__ . '/yob26.csv';
+    if (!file_exists($uf)) file_put_contents($uf, "name,email,tax,session,notes,lr,lr2,initiere\n");
+    $urows = []; $uidx = -1;
+    if (($ufh = fopen($uf, 'r')) !== false) { fgetcsv($ufh); while (($ur=fgetcsv($ufh))!==false) $urows[]=$ur; fclose($ufh); }
+    for ($i=0;$i<count($urows);$i++) {
+        if (strtolower(trim($urows[$i][1]??''))===$uem && strtolower(trim($urows[$i][3]??''))===$uses) { $uidx=$i; break; }
+    }
+    if ($uidx>=0) {
+        if ($unm) $urows[$uidx][0]=$unm; if ($utax) $urows[$uidx][2]=$utax; if ($unto) $urows[$uidx][4]=$unto;
+        $urows[$uidx]=array_pad($urows[$uidx],7,'');
+        $uact='updated';
+    } else { $urows[]=[$unm,$uem,$utax,$uses,$unto,'','']; $uact='created'; }
+    $ufh=fopen($uf,'w'); fputcsv($ufh,['name','email','tax','session','notes','lr','lr2','initiere']);
+    foreach($urows as $ur) { $ur=array_pad($ur,7,''); fputcsv($ufh,$ur); } fclose($ufh);
+    return ['ok'=>true,'action'=>$uact];
+}
+// ── HARI upsert (email+session dedupe, like YOB) ────────────────────────────
+// A live participant buying replay gets a SECOND 'replay' row (full replay
+// price: eb 587 / regular 748 lei) so they show up in the Replay list too.
+function ncHariUpsert($name, $email, $tax, $session, $notes, $initiere='') {
+    $unm  = str_replace(["\n","\r"], '', trim($name));
+    $uem  = strtolower(str_replace(["\n","\r"], '', trim($email)));
+    $utax = str_replace(["\n","\r"], '', trim($tax)) ?: 'regular';
+    $uses = strtolower(str_replace(["\n","\r"], '', trim($session))) ?: 'live';
+    $unto = str_replace(["\n","\r"], '', trim($notes));
+    if (!$uem) return ['error' => 'Email required'];
+    $uinti = str_replace(["\n","\r"], '', trim($initiere));
+    $uf = __DIR__ . '/harihara.csv';
+    if (!file_exists($uf)) file_put_contents($uf, "name,email,tax,session,notes,lr,lr2,initiere\n");
+    $urows = []; $uidx = -1;
+    if (($ufh = fopen($uf, 'r')) !== false) { fgetcsv($ufh); while (($ur=fgetcsv($ufh))!==false) $urows[]=$ur; fclose($ufh); }
+    for ($i=0;$i<count($urows);$i++) {
+        if (strtolower(trim($urows[$i][1]??''))===$uem && strtolower(trim($urows[$i][3]??''))===$uses) { $uidx=$i; break; }
+    }
+    if ($uidx>=0) {
+        if ($unm) $urows[$uidx][0]=$unm; if ($utax) $urows[$uidx][2]=$utax; if ($unto) $urows[$uidx][4]=$unto; if ($uinti) $urows[$uidx][6]=$uinti;
+        $urows[$uidx]=array_pad($urows[$uidx],7,'');
+        $uact='updated';
+    } else { $urows[]=[$unm,$uem,$utax,$uses,$unto,'',($uinti ? $uinti : '')]; $uact='created'; }
+    $ufh=fopen($uf,'w'); fputcsv($ufh,['name','email','tax','session','notes','lr','lr2','initiere']);
+    foreach($urows as $ur) { $ur=array_pad($ur,7,''); fputcsv($ufh,$ur); } fclose($ufh);
+    return ['ok'=>true,'action'=>$uact];
+}
 function ncMmInitiationAppend($name, $email, $part) {
     $name  = str_replace([',',"\n","\r"], '', trim($name));
     $email = str_replace([',',"\n","\r"], '', trim($email));
@@ -566,7 +675,14 @@ function ncSendAdmin($to, $subj, $msg) {
 switch ($action) {
     // === Admin endpoints ===
     case 'courses':
-        echo at('GET', "$TBL_C?$FC");
+        if (empty($_GET['nocache'])) {
+            $cached = ncCacheGet('courses', 60);
+            if ($cached !== null) { echo $cached; break; }
+        }
+        $res = atAll("$TBL_C?$FC");
+        $out = json_encode($res);
+        if (!isset($res['error']) && !isset($res['errors'])) ncCacheSet('courses', $out);
+        echo $out;
         break;
     case 'students':
         echo json_encode(atAll("$TBL_S?$FS"));
@@ -575,13 +691,26 @@ switch ($action) {
         if (!$id) { echo json_encode(array('error' => 'Missing id')); break; }
         echo at('PATCH', "$TBL_S/$id", array('fields' => $body));
         break;
+    case 'create_course':
+        $tbl = 'tblnVo1XVBMhUmA4h';
+        $r = at('POST', $tbl, array('fields' => $body));
+        ncCacheClear('courses');
+        echo $r;
+        break;
     case 'create':
         echo at('POST', $TBL_S, array('fields' => $body));
         break;
 
     // === Student portal endpoints ===
     case 'sessions':
-        echo at('GET', "$TBL_SS?$FSS");
+        if (empty($_GET['nocache'])) {
+            $cached = ncCacheGet('sessions', 60);
+            if ($cached !== null) { echo $cached; break; }
+        }
+        $res = atAll("$TBL_SS?$FSS");
+        $out = json_encode($res);
+        if (!isset($res['error']) && !isset($res['errors'])) ncCacheSet('sessions', $out);
+        echo $out;
         break;
 
     case 'login':
@@ -838,6 +967,7 @@ switch ($action) {
             at('DELETE', "$TBL_SS?$params");
             $deleted += count($chunk);
         }
+        ncCacheClear('sessions');
         echo json_encode(array('ok' => true, 'deleted' => $deleted));
         break;
 
@@ -871,6 +1001,7 @@ switch ($action) {
             }
             $count++;
         }
+        ncCacheClear('sessions');
         echo json_encode(array('ok' => true, 'count' => $count));
         break;
 
@@ -1004,6 +1135,39 @@ switch ($action) {
 
     case 'csv_append':
         echo json_encode(ncMmInitiationAppend($body['name'] ?? '', $body['email'] ?? '', $body['part'] ?? 'Bucuresti'));
+        break;
+
+    case 'vajra_upsert':
+        // Public form: Vajravarahi Matrika initiation sign-ups -> vajravarahi.csv
+        $vn = str_replace(["\n","\r",','], ' ', trim($body['name'] ?? ''));
+        $ve = strtolower(str_replace(["\n","\r",','], '', trim($body['email'] ?? '')));
+        $vl = trim($body['location'] ?? '');
+        $vlocs = ['Bucuresti' => '2026-12-19 23:59:59'];
+        if (!$vn || !filter_var($ve, FILTER_VALIDATE_EMAIL) || !isset($vlocs[$vl])) {
+            echo json_encode(['ok' => false, 'error' => 'invalid', 'message' => 'Completați numele, emailul și locația.']); break;
+        }
+        $vtz = new DateTimeZone('Europe/Bucharest');
+        if (new DateTime('now', $vtz) > new DateTime($vlocs[$vl], $vtz)) {
+            echo json_encode(['ok' => false, 'error' => 'closed', 'message' => 'Înscrierile pentru această locație s-au încheiat.']); break;
+        }
+        $vf = __DIR__ . '/vajravarahi.csv';
+        $vfh = fopen($vf, 'c+');
+        if (!$vfh || !flock($vfh, LOCK_EX)) { echo json_encode(['ok' => false, 'error' => 'server', 'message' => 'Eroare de server. Încercați din nou.']); break; }
+        if (filesize($vf) === 0) fwrite($vfh, "name,email,location,created_at\n");
+        rewind($vfh); $vrows = []; $vhdr = fgetcsv($vfh);
+        while (($vr = fgetcsv($vfh)) !== false) $vrows[] = $vr;
+        $vact = 'created'; $vfound = false;
+        foreach ($vrows as $i => $vr) {
+            if (strtolower(trim($vr[1] ?? '')) === $ve && trim($vr[2] ?? '') === $vl) {
+                $vrows[$i][0] = $vn; $vfound = true; $vact = 'updated'; break;
+            }
+        }
+        if (!$vfound) $vrows[] = [$vn, $ve, $vl, (new DateTime('now', $vtz))->format('Y-m-d H:i:s')];
+        ftruncate($vfh, 0); rewind($vfh);
+        fputcsv($vfh, ['name','email','location','created_at']);
+        foreach ($vrows as $vr) fputcsv($vfh, $vr);
+        fflush($vfh); flock($vfh, LOCK_UN); fclose($vfh);
+        echo json_encode(['ok' => true, 'action' => $vact]);
         break;
 
     case 'csv_delete':
@@ -1335,6 +1499,34 @@ switch ($action) {
             }
             fclose($ks26fh);
         }
+        // Load harihara.csv once for HARI dup-check (email+session pair already recorded).
+        // Same replay mechanics as YOB: a live participant buying replay gets a
+        // SECOND 'replay' row so they show up in the Replay list too.
+        $hariSeen = []; $hariEmails = [];
+        $harif = __DIR__ . '/harihara.csv';
+        if (file_exists($harif) && ($harih = fopen($harif, 'r')) !== false) {
+            fgetcsv($harih);
+            while (($harir = fgetcsv($harih)) !== false) {
+                $hariem = strtolower(trim($harir[1] ?? ''));
+                $harise = strtolower(trim($harir[3] ?? '')) ?: 'live';
+                if ($hariem) { $hariSeen[$hariem . '|' . $harise] = true; $hariEmails[$hariem] = true; }
+            }
+            fclose($harih);
+        }
+        // Load yob26.csv once for YOB dup-check (email+session pair already recorded).
+        // A live/inperson participant buying replay gets a SECOND 'replay' row with
+        // 100lei tax so they show up in the Replay list too — the original row is kept.
+        $yobSeen = []; $yobEmails = [];
+        $yobf = __DIR__ . '/yob26.csv';
+        if (file_exists($yobf) && ($yobfh = fopen($yobf, 'r')) !== false) {
+            fgetcsv($yobfh);
+            while (($yobr = fgetcsv($yobfh)) !== false) {
+                $yobem = strtolower(trim($yobr[1] ?? ''));
+                $yobse = strtolower(trim($yobr[3] ?? '')) ?: 'live';
+                if ($yobem) { $yobSeen[$yobem . '|' . $yobse] = true; $yobEmails[$yobem] = true; }
+            }
+            fclose($yobfh);
+        }
         $orders = [];
         foreach ($uids as $uid) {
             $no   = imap_msgno($mbox, $uid);
@@ -1353,6 +1545,27 @@ switch ($action) {
             // instead of guessing (the fee/tax amount + nota month wording help pick the right one
             // by hand — ncParseOrder already pulls both into $p['total']/$p['nota']/$p['month']).
             if (!$p['course']) {
+                // HARI replay fallback first (newer event): generic "reluare pe baza
+                // înregistrărilor / reaudire" products carry no HARI keyword — but if the
+                // buyer already has a live row in harihara.csv, the replay order belongs
+                // to HARI (second 'replay' row, full replay price).
+                $hariem = strtolower($p['email']);
+                if ($hariem && isset($hariEmails[$hariem])
+                    && preg_match('/replay|reaudi|reviz|reluare|inregistr/i', ($p['product'] ?? '') . ' ' . ($p['nota'] ?? ''))) {
+                    $p['course'] = 'HARI';
+                    $p['session'] = 'replay';
+                    $p['course_source'] = 'inferred_from_harihara';
+                } else {
+                // YOB replay fallback: generic "acces la inregistrari / reaudire" products
+                // carry no YOB keyword — but if the buyer already has a live/inperson row
+                // in yob26.csv, the replay order belongs to YOB (second 'replay' row, 100lei).
+                $yobem = strtolower($p['email']);
+                if ($yobem && isset($yobEmails[$yobem])
+                    && preg_match('/replay|reaudi|reviz|reluare|inregistr/i', ($p['product'] ?? '') . ' ' . ($p['nota'] ?? ''))) {
+                    $p['course'] = 'YOB';
+                    $p['session'] = 'replay';
+                    $p['course_source'] = 'inferred_from_yob';
+                } else {
                 $f = $byEmail[strtolower($p['email'])] ?? null;
                 if ($f) {
                     $subs = json_decode($f['subscriptions'] ?? '{}', true) ?: [];
@@ -1364,6 +1577,8 @@ switch ($action) {
                     } elseif (count($courseKeys) > 1) {
                         $p['course_candidates'] = $courseKeys;
                     }
+                }
+                }
                 }
             }
             // Which month is this payment for? nota month == current month -> set curr;
@@ -1378,6 +1593,12 @@ switch ($action) {
             if ($p['course'] === 'KS26') {
                 $key = strtolower($p['email']) . '|' . ($p['session'] ?: 'live');
                 $dup = ['student_exists' => isset($ks26Seen[$key]), 'already_paid' => isset($ks26Seen[$key])];
+            } elseif ($p['course'] === 'YOB') {
+                $key = strtolower($p['email']) . '|' . ($p['session'] ?: 'replay');
+                $dup = ['student_exists' => isset($yobEmails[strtolower($p['email'])]), 'already_paid' => isset($yobSeen[$key])];
+            } elseif ($p['course'] === 'HARI') {
+                $key = strtolower($p['email']) . '|' . ($p['session'] ?: 'live');
+                $dup = ['student_exists' => isset($hariEmails[strtolower($p['email'])]), 'already_paid' => isset($hariSeen[$key])];
             } else {
                 $f = $byEmail[strtolower($p['email'])] ?? null;
                 if ($f) {
@@ -1472,6 +1693,14 @@ switch ($action) {
 
     case 'ks26_upsert':
         echo json_encode(ncKs26Upsert($body['name'] ?? '', $body['email'] ?? '', $body['tax'] ?? '', $body['session'] ?? 'live', $body['notes'] ?? '', $body['rudra'] ?? ''));
+        break;
+
+    case 'yob26_upsert':
+        echo json_encode(ncYobUpsert($body['name'] ?? '', $body['email'] ?? '', $body['tax'] ?? '100lei', $body['session'] ?? 'replay', $body['notes'] ?? ''));
+        break;
+
+    case 'harihara_upsert':
+        echo json_encode(ncHariUpsert($body['name'] ?? '', $body['email'] ?? '', $body['tax'] ?? 'regular', $body['session'] ?? 'live', $body['notes'] ?? '', $body['location'] ?? ''));
         break;
 
     case 'ks26_edit':
@@ -1580,7 +1809,10 @@ switch ($action) {
         $er[$ei][2] = $nt;
         if ($nse !== '') $er[$ei][3] = $nse;
         $er[$ei][4] = $nno;
-        $efh = fopen($ef,'w'); fputcsv($efh,['name','email','tax','session','notes']);
+        $er[$ei] = array_pad($er[$ei], 7, '');
+        if (array_key_exists('lr', $body)) $er[$ei][5] = !empty($body['lr']) ? '1' : '';
+        if (array_key_exists('lr2', $body)) $er[$ei][6] = !empty($body['lr2']) ? '1' : '';
+        $efh = fopen($ef,'w'); fputcsv($efh,['name','email','tax','session','notes','lr','lr2','initiere']);
         foreach($er as $row) fputcsv($efh,$row); fclose($efh);
         echo json_encode(['ok' => true]);
         break;
@@ -1593,7 +1825,7 @@ switch ($action) {
             fgetcsv($fh); // skip header
             while (($row = fgetcsv($fh)) !== false) {
                 if (count($row) < 4) continue;
-                $rows[] = ['name' => trim($row[0]), 'email' => trim($row[1]), 'tax' => trim($row[2]), 'session' => trim($row[3]), 'notes' => trim($row[4] ?? '')];
+                $rows[] = ['name' => trim($row[0]), 'email' => trim($row[1]), 'tax' => trim($row[2]), 'session' => trim($row[3]), 'notes' => trim($row[4] ?? ''), 'lr' => trim($row[5] ?? '') === '1' ? 1 : 0, 'lr2' => trim($row[6] ?? '') === '1' ? 1 : 0, 'initiere' => trim($row[7] ?? '')];
             }
             fclose($fh);
         }
@@ -1633,7 +1865,7 @@ switch ($action) {
             if (!$dfound) { echo json_encode(['error' => 'Record not found']); break; }
             if (!$ddeleted) { echo json_encode(['error' => 'No row matching that key + session']); break; }
         }
-        $dfh = fopen($df,'w'); fputcsv($dfh,['name','email','tax','session','notes']);
+        $dfh = fopen($df,'w'); fputcsv($dfh,['name','email','tax','session','notes','lr','lr2','initiere']);
         foreach($drows as $dr) fputcsv($dfh,$dr); fclose($dfh);
         echo json_encode(['ok' => true]);
         break;
@@ -1646,12 +1878,165 @@ switch ($action) {
         $notes   = str_replace(["\n","\r"], '', trim($body['notes']   ?? ''));
         if (!$name && !$email) { echo json_encode(['error' => 'Name or email required']); break; }
         $f = __DIR__ . '/yob26.csv';
-        if (!file_exists($f)) file_put_contents($f, "name,email,tax,session,notes\n");
+        if (!file_exists($f)) file_put_contents($f, "name,email,tax,session,notes,lr,lr2,initiere\n");
         $fh = fopen($f, 'a');
         if (!$fh) { echo json_encode(['error' => 'Write failed']); break; }
-        fputcsv($fh, [$name, $email, $tax, $session, $notes]);
+        fputcsv($fh, [$name, $email, $tax, $session, $notes, !empty($body['lr']) ? '1' : '', !empty($body['lr2']) ? '1' : '', '']);
         fclose($fh);
         echo json_encode(['ok' => true]);
+        break;
+
+    case 'harihara_read':
+        $f = __DIR__ . '/harihara.csv';
+        if (!file_exists($f)) { echo json_encode(['rows' => []]); break; }
+        $rows = [];
+        if (($fh = fopen($f, 'r')) !== false) {
+            fgetcsv($fh); // skip header
+            while (($row = fgetcsv($fh)) !== false) {
+                if (count($row) < 4) continue;
+                $rows[] = ['name' => trim($row[0]), 'email' => trim($row[1]), 'tax' => trim($row[2]), 'session' => trim($row[3]), 'notes' => trim($row[4] ?? ''), 'lr' => trim($row[5] ?? '') === '1' ? 1 : 0, 'lr2' => trim($row[6] ?? '') === '1' ? 1 : 0, 'initiere' => trim($row[7] ?? '')];
+            }
+            fclose($fh);
+        }
+        echo json_encode(['rows' => $rows]);
+        break;
+
+    case 'harihara_append':
+        $name    = str_replace(["\n","\r"], '', trim($body['name']    ?? ''));
+        $email   = str_replace(["\n","\r"], '', trim($body['email']   ?? ''));
+        $tax     = str_replace(["\n","\r"], '', trim($body['tax']     ?? ''));
+        $session = str_replace(["\n","\r"], '', trim($body['session'] ?? 'live'));
+        $notes   = str_replace(["\n","\r"], '', trim($body['notes']   ?? ''));
+        if (!$name && !$email) { echo json_encode(['error' => 'Name or email required']); break; }
+        $f = __DIR__ . '/harihara.csv';
+        if (!file_exists($f)) file_put_contents($f, "name,email,tax,session,notes,lr,lr2,initiere\n");
+        $fh = fopen($f, 'a');
+        if (!$fh) { echo json_encode(['error' => 'Write failed']); break; }
+        fputcsv($fh, [$name, $email, $tax, $session, $notes, !empty($body['lr']) ? '1' : '', !empty($body['lr2']) ? '1' : '', '']);
+        fclose($fh);
+        echo json_encode(['ok' => true]);
+        break;
+
+    case 'harihara_edit':
+        $oidx = array_key_exists('orig_idx', $body) ? (int)$body['orig_idx'] : -1;
+        $oe  = strtolower(str_replace(["\n","\r"], '', trim($body['orig_email'] ?? '')));
+        $on  = strtolower(str_replace(["\n","\r"], '', trim($body['orig_name'] ?? '')));
+        $ose = strtolower(str_replace(["\n","\r"], '', trim($body['orig_session'] ?? '')));
+        $nm  = str_replace(["\n","\r"], '', trim($body['name']    ?? ''));
+        $ne  = strtolower(str_replace(["\n","\r"], '', trim($body['email']  ?? '')));
+        $nt  = str_replace(["\n","\r"], '', trim($body['tax']     ?? ''));
+        $nse = str_replace(["\n","\r"], '', trim($body['session'] ?? ''));
+        $nno = str_replace(["\n","\r"], '', trim($body['notes']   ?? ''));
+        if ($oidx < 0 && !$oe && !$on) { echo json_encode(['error' => 'orig_idx, orig_email or orig_name required']); break; }
+        $ef = __DIR__ . '/harihara.csv';
+        if (!file_exists($ef)) { echo json_encode(['error' => 'File not found']); break; }
+        $er = []; $ei = -1;
+        if (($efh = fopen($ef,'r')) !== false) { fgetcsv($efh); while (($row=fgetcsv($efh))!==false) $er[]=$row; fclose($efh); }
+        if ($oidx >= 0 && $oidx < count($er)
+            && (!$oe || strtolower(trim($er[$oidx][1]??'')) === $oe)
+            && (!$on || strtolower(trim($er[$oidx][0]??'')) === $on)) {
+            $ei = $oidx;
+        }
+        if ($ei < 0) {
+            for ($i=0;$i<count($er);$i++) {
+                if ($oe) {
+                    if (strtolower(trim($er[$i][1]??'')) !== $oe) continue;
+                } else {
+                    if (strtolower(trim($er[$i][1]??'')) !== '') continue;
+                    if (strtolower(trim($er[$i][0]??'')) !== $on) continue;
+                }
+                if ($ose !== '' && strtolower(trim($er[$i][3]??'')) !== $ose) continue;
+                $ei = $i; break;
+            }
+        }
+        if ($ei < 0) { echo json_encode(['error' => 'Record not found']); break; }
+        if ($nm  !== '') $er[$ei][0] = $nm;
+        if ($ne  !== '') $er[$ei][1] = $ne;
+        $er[$ei][2] = $nt;
+        if ($nse !== '') $er[$ei][3] = $nse;
+        $er[$ei][4] = $nno;
+        $er[$ei] = array_pad($er[$ei], 7, '');
+        if (array_key_exists('lr', $body)) $er[$ei][5] = !empty($body['lr']) ? '1' : '';
+        if (array_key_exists('lr2', $body)) $er[$ei][6] = !empty($body['lr2']) ? '1' : '';
+        if (array_key_exists('initiere', $body)) $er[$ei][6] = str_replace(["\n","\r"], '', trim($body['initiere'] ?? ''));
+        $efh = fopen($ef,'w'); fputcsv($efh,['name','email','tax','session','notes','lr','lr2','initiere']);
+        foreach($er as $row) fputcsv($efh,$row); fclose($efh);
+        echo json_encode(['ok' => true]);
+        break;
+
+    case 'harihara_delete':
+        $didx = array_key_exists('idx', $body) ? (int)$body['idx'] : -1;
+        $de = strtolower(str_replace(["\n","\r"], '', trim($body['email'] ?? '')));
+        $dn = strtolower(str_replace(["\n","\r"], '', trim($body['name'] ?? '')));
+        $dse = strtolower(str_replace(["\n","\r"], '', trim($body['session'] ?? '')));
+        if ($didx < 0 && !$de && !$dn) { echo json_encode(['error' => 'idx, email or name required']); break; }
+        $df = __DIR__ . '/harihara.csv';
+        if (!file_exists($df)) { echo json_encode(['error' => 'File not found']); break; }
+        $drows = [];
+        if (($dfh = fopen($df,'r')) !== false) { fgetcsv($dfh); while (($dr=fgetcsv($dfh))!==false) $drows[]=$dr; fclose($dfh); }
+        if ($didx >= 0 && $didx < count($drows)
+            && (!$de || strtolower(trim($drows[$didx][1]??'')) === $de)
+            && (!$dn || strtolower(trim($drows[$didx][0]??'')) === $dn)) {
+            unset($drows[$didx]);
+        } else {
+            $dfound = false; $ddeleted = false;
+            $drows = array_filter($drows, function($r) use ($de, $dn, $dse, &$dfound, &$ddeleted) {
+                if ($de) {
+                    if (strtolower(trim($r[1]??'')) !== $de) return true;
+                } else {
+                    if (strtolower(trim($r[1]??'')) !== '') return true;
+                    if (strtolower(trim($r[0]??'')) !== $dn) return true;
+                }
+                $dfound = true;
+                if ($dse !== '' && strtolower(trim($r[3]??'')) !== $dse) return true;
+                $ddeleted = true;
+                return false;
+            });
+            if (!$dfound) { echo json_encode(['error' => 'Record not found']); break; }
+            if (!$ddeleted) { echo json_encode(['error' => 'No row matching that key + session']); break; }
+        }
+        $dfh = fopen($df,'w'); fputcsv($dfh,['name','email','tax','session','notes','lr','lr2','initiere']);
+        foreach($drows as $dr) fputcsv($dfh,$dr); fclose($dfh);
+        echo json_encode(['ok' => true]);
+        break;
+
+    case 'pratibha_signup':
+        // Public guest form: Pratibha Shakti Mantra initiation, YOB 2026 participants only.
+        $pn = str_replace(["\n","\r"], '', trim($body['name'] ?? ''));
+        $pe = strtolower(str_replace(["\n","\r"], '', trim($body['email'] ?? '')));
+        $pl = trim($body['location'] ?? '');
+        $plocs = ['Bucuresti' => '2026-10-24 23:59:59', 'Cluj' => '2026-10-29 23:59:59'];
+        if (!$pn || !filter_var($pe, FILTER_VALIDATE_EMAIL) || !isset($plocs[$pl])) {
+            echo json_encode(['ok' => false, 'error' => 'invalid', 'message' => 'Completați numele, emailul și locația.']); break;
+        }
+        $ptz = new DateTimeZone('Europe/Bucharest');
+        if (new DateTime('now', $ptz) > new DateTime($plocs[$pl], $ptz)) {
+            echo json_encode(['ok' => false, 'error' => 'closed', 'message' => 'Înscrierile pentru această locație s-au încheiat.']); break;
+        }
+        $pf = __DIR__ . '/yob26.csv';
+        if (!file_exists($pf)) { echo json_encode(['ok' => false, 'error' => 'not_participant', 'message' => 'Nu ați participat la tabăra Yoga Frumuseții']); break; }
+        $pfh = fopen($pf, 'c+');
+        if (!$pfh || !flock($pfh, LOCK_EX)) { echo json_encode(['ok' => false, 'error' => 'server', 'message' => 'Eroare de server. Încercați din nou.']); break; }
+        $prows = []; fgetcsv($pfh);
+        while (($pr = fgetcsv($pfh)) !== false) $prows[] = $pr;
+        $phit = false;
+        foreach ($prows as $i => $pr) {
+            $ptax = trim($pr[2] ?? '');
+            if (strtolower(trim($pr[1] ?? '')) !== $pe) continue;
+            if ($ptax === '' || strtolower($ptax) === 'pending') continue; // unpaid = not a participant
+            $prows[$i] = array_pad($pr, 7, '');
+            $prows[$i][6] = $pl;
+            $phit = true;
+        }
+        if ($phit) {
+            rewind($pfh); ftruncate($pfh, 0);
+            fputcsv($pfh, ['name','email','tax','session','notes','lr','lr2','initiere']);
+            foreach ($prows as $pr) fputcsv($pfh, $pr);
+            fflush($pfh);
+        }
+        flock($pfh, LOCK_UN); fclose($pfh);
+        if (!$phit) { echo json_encode(['ok' => false, 'error' => 'not_participant', 'message' => 'Nu ați participat la tabăra Yoga Frumuseții']); break; }
+        echo json_encode(['ok' => true, 'location' => $pl]);
         break;
 
     case 'ks26_read':

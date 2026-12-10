@@ -183,6 +183,15 @@ var GUEST_WORKSHOPS = {
       {session: 'Day 5 - Session 2', id: '980328515'}
     ]
   },
+  'harihara-sessions': {
+    label: 'Harihara 2026',
+    videos: [
+      {session: 'Session 1', id: '1244732895'},
+      {session: 'Session 2', id: '1245212953'},
+      {session: 'Session 3', id: '1245240692'},
+      {session: 'Session 4', id: '1245474074'}
+    ]
+  },
   'taoist-alchemy': {
     label: 'Module 1',
     videos: [
@@ -227,7 +236,6 @@ var T = {
     noSessions: 'No sessions available yet',
     tgAnnounce: '<p>📣 <strong>If you haven\u2019t already joined, please make sure to subscribe to our official Telegram channel!</strong></p><p>This is where we share important announcements about all our activities, as well as organizational information regarding initiations related to the courses and special events you are currently registered for or may register for in the future.</p><p>👉 It is important to follow this channel so that you don\u2019t miss any important information, updates, or announcements.</p><p>Join the channel here, if you haven\u2019t already:<br><a href="https://t.me/infonicolaecatrinaro" target="_blank" rel="noopener">https://t.me/infonicolaecatrinaro</a></p><p>We also recommend turning on notifications 🔔 so that you receive important announcements in time.</p>',
     initAnnounce: '<p>🕉️ <strong>For the initiations offered within modules 1, 2 and 3 of the Tibetan Tantric Yoga course, please contact the following instructors:</strong></p><p>📍 Bucharest – Helga<br>📍 Cluj – Florin Curtui<br>📍 Iași – Dan Apostol</p>',
-    hariAnnounce: function(l) { var url = l === 'ro' ? 'https://nicolaecatrina.com/ro/ezoterismul-ipostazei-shiva-harihara/' : 'https://nicolaecatrina.com/en/ezoterismul-ipostazei-shiva-harihara/'; return '<p>🕉️ <strong>Our next event: INITIATION INTO THE ESOTERICISM OF THE SHIVA HARIHARA HYPOSTASIS</strong><br>with Nicolae Catrina<br>Live session: November 6–8, 2026, online · Replay session: November 21–22, 2026</p><p style="text-align:justify">For cash payment at our center in Cluj you benefit from a 20% discount. Members of the așezăminte benefit from a 50% discount with cash payment only at our center in Cluj-Napoca.</p><p><a class="pay-now-btn" href="' + url + '" target="_blank" rel="noopener">I want to participate!</a></p>'; },
     noSubs: 'No active course subscription found',
     loadError: 'Courses could not be loaded right now (temporary connection problem).',
     retry: 'Try again',
@@ -266,7 +274,6 @@ var T = {
     noSessions: 'Nicio sesiune disponibilă',
     tgAnnounce: '<p>📣 <strong>Dacă nu te-ai alăturat încă, te rugăm să te abonezi la canalul nostru oficial de Telegram!</strong></p><p>Aici publicăm anunțuri importante despre toate activitățile noastre, precum și informații organizatorice privind inițierile legate de cursurile și evenimentele speciale la care ești înscris(ă) sau la care te vei putea înscrie în viitor.</p><p>👉 Este important să urmărești acest canal pentru a nu pierde informații, noutăți sau anunțuri importante.</p><p>Alătură-te canalului aici, dacă nu ai făcut-o deja:<br><a href="https://t.me/infonicolaecatrinaro" target="_blank" rel="noopener">https://t.me/infonicolaecatrinaro</a></p><p>Îți recomandăm să activezi și notificările 🔔 pentru a primi la timp anunțurile importante.</p>',
     initAnnounce: '<p>🕉️ <strong>Pentru inițierile oferite în cadrul modulelor 1, 2 și 3 ale cursului de Yoga Tantrică Tibetană vă rugăm să contactați următorii instructori:</strong></p><p>📍 București – Helga<br>📍 Cluj – Florin Curtui<br>📍 Iași – Dan Apostol</p>',
-    hariAnnounce: function(l) { var url = l === 'ro' ? 'https://nicolaecatrina.com/ro/ezoterismul-ipostazei-shiva-harihara/' : 'https://nicolaecatrina.com/en/ezoterismul-ipostazei-shiva-harihara/'; return '<p>🕉️ <strong>Următorul nostru eveniment: INIȚIEREA ÎN EZOTERISMUL IPOTAZEI SHIVA HARIHARA</strong><br>cu Nicolae Catrina<br>Sesiunea live: 6–8 noiembrie 2026, online · Sesiunea de reluare: 21–22 noiembrie 2026</p><p style="text-align:justify">Pentru plata cash la centrul nostru din Cluj beneficiați de o reducere de 20%. Persoanele din așezăminte beneficiază de reducerea de 50% cu plata doar cash la centrul nostru din Cluj-Napoca.</p><p><a class="pay-now-btn" href="' + url + '" target="_blank" rel="noopener">Doresc sa particip!</a></p>'; },
     noSubs: 'Niciun abonament activ găsit',
     loadError: 'Cursurile nu au putut fi încărcate momentan (problemă temporară de conexiune).',
     retry: 'Reîncearcă',
@@ -319,13 +326,14 @@ var loadFailed = false;
 
 // GET a proxy action, retrying transient failures (network, HTTP error, Airtable error body).
 // Throws if the response still lacks `key` after all attempts.
-async function fetchJSON(action, key) {
+async function fetchJSON(action, key, force) {
   var delays = [0, 800, 2000];
   var lastErr;
   for (var i = 0; i < delays.length; i++) {
     if (delays[i]) await new Promise(function(res){ setTimeout(res, delays[i]); });
     try {
-      var r = await fetch(PROXY + '?action=' + action, {cache: 'no-store'});
+      var url = PROXY + '?action=' + action + (force ? '&nocache=1' : '');
+      var r = await fetch(url, {cache: 'no-store'});
       if (!r.ok) throw new Error('HTTP ' + r.status);
       var j = await r.json();
       if (!j || j.error || j.errors || j[key] == null) throw new Error('bad response');
@@ -336,51 +344,79 @@ async function fetchJSON(action, key) {
 }
 
 var loadGen = 0;
+var loadInFlight = null;
 
 // Fetch all course/session/event data into locals, then publish to globals in one step.
-// A generation counter drops results of a superseded run so concurrent calls never
-// leave the globals half-reset while showDashboard() renders.
-async function loadCourseData() {
-  var gen = ++loadGen;
-  var CACHE_KEY = 'nc_student_cache';
-  sessionStorage.removeItem(CACHE_KEY);
-  try { sessionStorage.removeItem('force_refresh'); } catch(e){}
-  var L = {courses: [], sessions: [], ks: {}, yob: [], hari: [], failed: false};
-  try {
-    var cr = await fetchJSON('courses', 'records');
-    L.courses = cr.records.map(function(r){
-      var f = r.fields || {};
-      return {id: f.id || '', label: f.label || '', groups: (f.groups || 'All').split(',')};
-    });
-  } catch(e) { L.failed = true; }
-  try {
-    var sr = await fetchJSON('sessions', 'records');
-    L.sessions = sr.records.map(function(r){
-      var f = r.fields || {};
-      return {id: f.id || '', session: f.session || '', link: f.link || '', email: (f.email || '').toLowerCase()};
-    });
-  } catch(e) { L.failed = true; }
-  try {
-    var kr = await fetch(PROXY + '?action=ks2026').then(function(r){return r.json();});
-    L.ks = kr.enrollments || {};
-  } catch(e) {}
-  try {
-    var yr = await fetch(PROXY + '?action=yob26_read').then(function(r){return r.json();});
-    L.yob = (yr.rows || []).filter(function(row){
-      var tax = (row.tax || '').trim().toLowerCase();
-      return tax !== '' && tax !== 'pending';
-    }).map(function(row){ return (row.email || '').toLowerCase(); });
-  } catch(e) {}
-  // harihara.csv has: name,email,tax,session,notes,lr,initiere
-  try {
-    var hr = await fetch(PROXY + '?action=harihara_read').then(function(r){return r.json();});
-    var hrData = hr.records || hr.rows || [];
-    L.hari = (hrData || []).map(function(r){ return (r.email || '').toLowerCase(); }).filter(Boolean);
-  } catch(e) {}
-  if (gen !== loadGen) return false; // superseded by a newer load
-  courses = L.courses; sessions = L.sessions; ks2026Enrollments = L.ks;
-  yob26Participants = L.yob; hariharaParticipants = L.hari; loadFailed = L.failed;
-  return true;
+// Client-side cache (short TTL) + in-flight guard reduce concurrent Airtable load.
+async function loadCourseData(force) {
+  force = !!force;
+  if (!force && loadInFlight) return loadInFlight;
+  var runner = (async function() {
+    var gen = ++loadGen;
+    var CACHE_KEY = 'nc_student_cache';
+    var CACHE_TTL = 3 * 60 * 1000;
+    var forceRefresh = false;
+    try { if (sessionStorage.getItem('force_refresh') === '1') { forceRefresh = true; sessionStorage.removeItem('force_refresh'); } } catch(e){}
+    force = force || forceRefresh;
+    if (!force) {
+      try {
+        var cached = JSON.parse(sessionStorage.getItem(CACHE_KEY) || 'null');
+        if (cached && (Date.now() - (cached.time || 0) < CACHE_TTL)) {
+          courses = cached.courses || [];
+          sessions = cached.sessions || [];
+          ks2026Enrollments = cached.ks || {};
+          yob26Participants = cached.yob || [];
+          hariharaParticipants = cached.hari || [];
+          loadFailed = false;
+          return true;
+        }
+      } catch(e) {}
+    }
+    try { sessionStorage.removeItem(CACHE_KEY); } catch(e){}
+    var L = {courses: [], sessions: [], ks: {}, yob: [], hari: [], failed: false};
+    try {
+      var cr = await fetchJSON('courses', 'records', force);
+      L.courses = cr.records.map(function(r){
+        var f = r.fields || {};
+        return {id: f.id || '', label: f.label || '', groups: (f.groups || 'All').split(',')};
+      });
+    } catch(e) { L.failed = true; }
+    try {
+      var sr = await fetchJSON('sessions', 'records', force);
+      L.sessions = sr.records.map(function(r){
+        var f = r.fields || {};
+        return {id: f.id || '', session: f.session || '', link: f.link || '', email: (f.email || '').toLowerCase()};
+      });
+    } catch(e) { L.failed = true; }
+    try {
+      var kr = await fetchJSON('ks2026', 'enrollments', force);
+      L.ks = kr.enrollments || {};
+    } catch(e) {}
+    try {
+      var yr = await fetchJSON('yob26_read', 'rows', force);
+      L.yob = (yr.rows || []).filter(function(row){
+        var tax = (row.tax || '').trim().toLowerCase();
+        return tax !== '' && tax !== 'pending';
+      }).map(function(row){ return (row.email || '').toLowerCase(); });
+    } catch(e) {}
+    // harihara.csv has: name,email,tax,session,notes,lr,initiere
+    try {
+      var hr = await fetchJSON('harihara_read', 'rows', force);
+      var hrData = hr.rows || hr.records || [];
+      L.hari = (hrData || []).map(function(r){ return (r.email || '').toLowerCase(); }).filter(Boolean);
+    } catch(e) {}
+    if (gen !== loadGen) return false; // superseded by a newer load
+    courses = L.courses; sessions = L.sessions; ks2026Enrollments = L.ks;
+    yob26Participants = L.yob; hariharaParticipants = L.hari; loadFailed = L.failed;
+    if (!L.failed) {
+      try { sessionStorage.setItem(CACHE_KEY, JSON.stringify({time:Date.now(),courses:courses,sessions:sessions,ks:ks2026Enrollments,yob:yob26Participants,hari:hariharaParticipants})); } catch(e){}
+    }
+    return true;
+  })();
+  if (!force) loadInFlight = runner;
+  var res = await runner;
+  if (!force) loadInFlight = null;
+  return res;
 }
 
 function showDashboard() {
@@ -433,7 +469,6 @@ function showDashboard() {
   // Telegram announcement: auto-hides after 2026-10-08 (delete this block + tgAnnounce/.tg-announce afterwards)
   if (new Date() < new Date(2026, 9, 8)) html += '<div class="tg-announce">' + tr.tgAnnounce + '</div>';
   html += '<div class="tg-announce">' + tr.initAnnounce + '</div>';
-  html += '<div class="tg-announce" style="text-align:center">' + tr.hariAnnounce(lang) + '</div>';
   if (showHarihara) {
     html += '<div class="tg-announce" style="text-align:center">' +
       '<a class="pay-now-btn" href="harihara-initiation.html?n=' + encodeURIComponent(name||'') + '&e=' + encodeURIComponent(email||'') + '" onclick="event.stopPropagation(); openPopup(this.href); return false;" target="_blank" rel="noopener">Doresc sa particip la initierea Harihara Mantra</a>' +
@@ -457,6 +492,7 @@ function showDashboard() {
     var groupOver = (c.id === 'AL' && sub.G === '4');
     if (groupOver) statusText = (lang === 'en' ? 'Closed' : 'Încheiat');
     var statusClass = groupOver ? 'st-S' : ('st-' + currLetter);
+    if (!groupOver && isPaidLetter(currLetter)) statusText = (lang === 'en' ? 'Open' : 'Vizionează');
     var isWorkshop = (c.groups && c.groups.some(function(g){return g.toLowerCase().indexOf('workshop')>=0;}));
     var showSessions = groupOver ? true : (isPaid || isPrivate || isWorkshop);
     var groupId = isWorkshop ? c.id : (c.id + '-G' + (sub.G || ''));
@@ -570,7 +606,7 @@ function showDashboard() {
 
 function retryLoad() {
   document.getElementById('subsList').innerHTML = '<div class="no-sessions" style="text-align:center;padding:30px">⏳</div>';
-  loadCourseData().then(showDashboard);
+  loadCourseData(true).then(showDashboard);
 }
 
 function showGuestDashboard(key) {
@@ -618,6 +654,7 @@ function logout() {
   window.location.href = BASE + 'login.html';
 }
 
+function isPaidLetter(l) { return l === 'P' || l === 'F' || l === 'G'; }
 function statusLabel(s) {
   var tr = t();
   if (!s) return tr.statusNotPaid;
@@ -723,7 +760,7 @@ async function sendContactEmail() {
     if (!cached) { window.location.href = BASE + 'login.html'; return; }
     student = JSON.parse(cached);
     var code = sessionStorage.getItem('loginCode');
-    // Load dashboard immediately; server validation updates student in background
+    // Load course data once.
     loadCourseData().then(function(ok){ if (ok) showDashboard(); });
     if (code) {
       fetch(PROXY + '?action=login', {
@@ -733,8 +770,12 @@ async function sendContactEmail() {
         if (res.ok && res.student && !res.isAdmin) {
           student = res.student;
           sessionStorage.setItem('student', JSON.stringify(student));
-          // Re-render with fresh server data (student record + sessions)
-          loadCourseData().then(function(ok){ if (ok) showDashboard(); });
+          // Course data already loading/loaded; just re-render with fresh student record.
+          if (!courses.length && !sessions.length) {
+            loadCourseData(true).then(function(ok){ if (ok) showDashboard(); });
+          } else {
+            showDashboard();
+          }
         } else if (!(res.ok && res.student && !res.isAdmin)) {
           sessionStorage.removeItem('loginCode');
           sessionStorage.removeItem('student');

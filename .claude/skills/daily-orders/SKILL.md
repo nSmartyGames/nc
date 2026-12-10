@@ -32,14 +32,20 @@ Show: **Name, Email, Course+Group (e.g. `YTT-M1 G8`), Sum, Months (from nota), A
 The `already_paid=true` flag means `next` is already set for that course → likely a **duplicate
 payment**; call it out, don't silently re-insert.
 
-### 3. Decide what to insert — these are NOT auto-monthly, handle by hand:
-- **KS26 / "Kashmir Shaivism"** — separate retreat flow, goes to `ks26.csv` (not the Students
-  table). `insert` auto-routes rows with `course:"KS26"` to `ks26_upsert` instead of `upsert_sub`
+### 3. Decide what to insert — every row with a detected course is insertable:
+- **KS26 / "Kashmir Shaivism"** — goes to `ks26.csv` (not the Students table).
+  `insert` auto-routes rows with `course:"KS26"` to `ks26_upsert` instead of `upsert_sub`
   — pass `{name, email, course:"KS26", tax, session}` (`tax` = amount paid, `session` = `live` /
   `replay` / `both`). The combo product (titled **"KS26 live and replay"**, formerly "Replay
   session for live subscription" / "Sesiune de revizionare pentru cei care au participat live")
   always means `session:"both"` — stored/shown as **L+R** in `ks26.html`. `check.already_paid` for
   KS26 rows means that email+session pair is already in `ks26.csv`, not an Airtable dup.
+- **HARI / "Shiva Harihara"** (workshop Nov 6-8 2026 live + Nov 21-22 replay, online) — goes to
+  `harihara.csv` via `harihara_upsert` (`{name, email, tax, session, notes}`), same email+session
+  dedupe mechanics as YOB. Tier comes from the amount paid: `587lei` → `eb`, `748lei` →
+  `regular`. A live participant buying replay gets a SECOND `replay` row at full price.
+  `check.already_paid` means that email+session pair is already in `harihara.csv`. Managed in
+  `harihara.html` (Online live + Replay tabs, `lr` + `initiere` columns like `yob2026.html`).
 - **AL "Seminar N" / Alchimie seminars** — one-off seminars, not the AL monthly course. Exclude.
 - **Course key typos in Airtable** (e.g. `TTY-M3` instead of `YTT-M3`): `upsert_sub` would create a
   *second* key. Fix the existing record directly via `?action=update&id=recXXX` instead.
@@ -57,11 +63,22 @@ payment**; call it out, don't silently re-insert.
   hand, same as any other ambiguous case.
 Always confirm the final insert list with the user before writing (Airtable writes are live).
 
-### 4. Bulk insert (sets `next='P'` for next month, or `curr='P'` if nota names the current month)
+### 4. Bulk insert (review table: `Oct (curr)` / `Nov (next)` checkboxes + `#` count for next only)
+
+All rows with a detected course are enabled (nothing grayed out): monthly subs get
+curr/next checkboxes, KS26/YOB/HARI rows route to their CSV via `ks26_upsert` / `yob26_upsert` /
+`harihara_upsert`. Only course-less rows stay manual (no routing target).
 
 Each scanned order has `target` (`curr`|`next`): nota month == current month → `curr`; next month or no month → `next`;
 any other month → `next` + `month_warn` (confirm by hand). `already_paid` is evaluated against the target field —
-if that month is already paid, tell the admin and leave it unchecked. Pass `target` through as `field` when inserting.
+if that month is already paid, tell the admin and leave it unchecked. The in-app review table
+(`yoga.html`, mirrored in `emails.html`) shows two editable checkboxes per row — short current-month
+name (`Oct`) for `curr`, short next-month name (`Nov`) for `next` — pre-checked when that slot is
+already paid or is the suggested target; unchecking a slot leaves it untouched (never cleared).
+The `#` number input next to the next-month box sets the prepaid-month count for `next` only
+(`1` → `P`, `2` → `P2`, …); `curr` is always plain `P`. The `Nota` cell truncates with ellipsis —
+click it to expand/collapse the full text. `Sum` shows the parsed order `total` (`—` if unparseable).
+Insert writes every ticked slot (one `upsert_sub` call per slot with `field` + `status`).
 Build a JSON array of the confirmed rows and pipe it in:
 ```
 echo '[{"name":"X","email":"x@y.com","course":"YTT-M3","group":"1"}]' | \

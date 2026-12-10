@@ -58,7 +58,6 @@ Courses: YTT-M1 (groups: All,G6,G7,G8), YTT-M2 (groups: All,G4), YTT-M3 (groups:
 | note | fld03gdtFjOIkn7wB | multilineText |
 | subscriptions | fldUvZSA5jTlsLQFH | multilineText (JSON) |
 | login_code | fldl4zBz2wxOtsBkR | singleLineText |
-| sessions | fldzXA61F6oOzodW6 | multilineText |
 
 #### subscriptions field format (JSON string):
 ```json
@@ -70,16 +69,12 @@ Values: "" (empty/unpaid), "P" (paid), "F" (full/prepaid), "G" (free/gratis), "S
 Numeric suffix on status = prepaid session count, e.g. `P3` = paid for 3 months.
 
 #### Month transition logic (doTransition in yoga.html):
-For each student, each course: `curr ← next`, then new `next` determined by old `curr`:
+For each student, each course: `curr ← next`, then new `next` determined by the NEW `curr` (= old `next`):
 - `S` → `next = 'S'` (stay stopped)
 - `F` with no counter → `next = 'F'` (forever subscription, never expires)
 - counter > 1 → `next = letter + (counter - 1)` (decrement)
 - counter = 1 → `next = ''`, clear student note (last prepaid used)
 - anything else → `next = ''`
-
-#### sessions field:
-Comma-separated session IDs, e.g. "YTT-M1-G6,YTT-M1-G7"
-Acts as foreign key to Sessions table id field.
 
 ### Table: Sessions (tblCkiOttKop525yY)
 | Field | ID | Type |
@@ -137,7 +132,7 @@ auto-answer cases skip the draft step.
 - "Don't have a code?" link sends code to student email
 - Dashboard shows enrolled courses as collapsible cards
 - Each card: course badge, label, current status, month info
-- Expanded card shows session links filtered by student's sessions field
+- Expanded card shows session links from the Sessions table: group sessions (`id` = courseId-G#, no email) plus private sessions whose `email` matches the student (private overrides public with the same `session` name)
 - Session stays in sessionStorage
 
 ## Security (airtable-proxy.php)
