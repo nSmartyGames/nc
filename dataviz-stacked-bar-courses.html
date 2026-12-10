@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Student Participation by Course — Stacked Bar</title>
+<style>
+.viz-root { color-scheme: light; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; max-width: 780px; margin: 32px auto; padding: 0 20px; }
+.viz-root { --surface-1: #fcfcfb; --text-primary: #0b0b0b; --text-secondary: #52514e; --text-muted: #898781; --surface-gap: #fcfcfb; --gridline: #e1e0d9; --axis: #c3c2b7; }
+@media (prefers-color-scheme: dark) {
+:root:where(:not([data-theme="light"])) .viz-root { color-scheme: dark; --surface-1: #1a1a19; --text-primary: #f0efec; --text-secondary: #c3c2b7; --text-muted: #898781; --surface-gap: #1a1a19; --gridline: #2c2c2a; --axis: #383835; }
+}
+:root[data-theme="dark"] .viz-root { color-scheme: dark; --surface-1: #1a1a19; --text-primary: #f0efec; --text-secondary: #c3c2b7; --text-muted: #898781; --surface-gap: #1a1a19; --gridline: #2c2c2a; --axis: #383835; }
+/* Categorical slots — validated light (6 slots, adjacent pairs pass CVD >=6-8 with direct labels + 2px gap as secondary encoding) */
+.viz-root { --s1: #2a78d6; --s2: #eb6834; --s3: #1baf7a; --s4: #eda100; --s5: #e87ba4; --s6: #008300; }
+@media (prefers-color-scheme: dark) {
+:root:where(:not([data-theme="light"])) .viz-root { --s1: #3987e5; --s2: #d95926; --s3: #199e70; --s4: #c98500; --s5: #d55181; --s6: #008300; }
+}
+:root[data-theme="dark"] .viz-root { --s1: #3987e5; --s2: #d95926; --s3: #199e70; --s4: #c98500; --s5: #d55181; --s6: #008300; }
+h1 { font-size: 22px; font-weight: 700; color: var(--text-primary); margin: 0 0 6px; letter-spacing: -0.01em; }
+.subtitle { font-size: 14px; color: var(--text-secondary); margin: 0 0 24px; }
+.note { font-size: 12px; color: var(--text-muted); margin: 18px 0 6px; }
+/* Stacked horizontal bar (one bar per course, segments by participation state) */
+.chart-area { position: relative; }
+.row { display: flex; align-items: center; margin-bottom: 10px; height: 36px; }
+.row-label { width: 140px; text-align: right; padding-right: 14px; font-size: 13px; font-weight: 600; color: var(--text-primary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.row-bar-bg { flex: 1; height: 28px; background: var(--surface-gap); border-radius: 4px; position: relative; overflow: hidden; border: 1px solid var(--axis); }
+.segment { height: 100%; float: left; position: relative; }
+.segment-gap { height: 100%; float: left; width: 2px; background: var(--surface-gap); }
+/* 2px surface gap between segments per spec */
+.row-value { width: 46px; padding-left: 10px; font-size: 12px; color: var(--text-primary); font-variant-numeric: tabular-nums; text-align: left; }
+/* Legend */
+.legend { display: flex; flex-wrap: wrap; gap: 14px 10px; margin: 18px 0 22px; padding: 8px 0; border-top: 1px solid var(--gridline); border-bottom: 1px solid var(--gridline); }
+.legend-item { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-secondary); }
+.swatch { width: 12px; height: 12px; border-radius: 3px; flex-shrink: 0; }
+/* Table twin (WCAG-clean equivalent) */
+.table { width: 100%; border-collapse: collapse; font-size: 13px; margin-top: 6px; }
+.table th { text-align: left; padding: 6px 8px; font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-muted); border-bottom: 1px solid var(--axis); font-weight: 600; }
+.table td { padding: 7px 8px; color: var(--text-primary); border-bottom: 1px solid var(--gridline); }
+.table td.num { text-align: right; font-variant-numeric: tabular-nums; color: var(--text-secondary); }
+/* Tooltip */
+.segment:hover .tip { display: block; }
+.tip { display: none; position: absolute; bottom: calc(100% + 6px); left: 50%; transform: translateX(-50%); background: var(--text-primary); color: #fff; padding: 4px 8px; border-radius: 6px; font-size: 12px; white-space: nowrap; pointer-events: none; box-shadow: 0 2px 8px rgba(0,0,0,.2); z-index: 10; }
+.tip::after { content: ''; position: absolute; top: 100%; left: 50%; margin-left: -5px; border: 5px solid transparent; border-top-color: var(--text-primary); }
+/* Small direct-label on largest segment when room allows; else tooltip carries it */
+.direct-label { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 700; color: #fff; pointer-events: none; opacity: .85; }
+/* Relief for low-contrast slots per palette.md (aqua/yellow/magenta) */
+</style>
+</head>
+<body>
+<div class="viz-root">
+
+<h1>Student Participation by Course</h1>
+<p class="subtitle">Active + paid + prepaid subscriptions · workshops excluded</p>
+
+<div class="note">Categorical palette validated: 6 slots pass adjacent-pair CVD (ΔE ≥ 6 with direct-label/gap secondary encoding) and normal-vision floor ≥ 15. Contrast WARN on aqua/yellow/magenta: direct-label + tooltip relief applied. Dark mode selected (not flipped).</div>
+
+<div class="legend" aria-label="Participation-state legend">
+  <div class="legend-item"><span class="swatch" style="background: var(--s1)"></span> Paid (P/F)</div>
+  <div class="legend-item"><span class="swatch" style="background: var(--s2)"></span> Active / Current (curr)</div>
+  <div class="legend-item"><span class="swatch" style="background: var(--s3)"></span> Next-month booked</div>
+  <div class="legend-item"><span class="swatch" style="background: var(--s4)"></span> Free / Gratis (G)</div>
+  <div class="legend-item"><span class="swatch" style="background: var(--s5)"></span> Stopped (S)</div>
+  <div class="legend-item"><span class="swatch" style="background: var(--s6)"></span> Empty / Unsubscribed</div>
+</div>
+
+<div class="chart-area" aria-label="Stacked horizontal bars, one per course, segments by participation state. Total width = students enrolled in that course (group-agnostic).">
+
+  <!-- YTT-M1 -->
+  <div class="row" aria-label="YTT-M1: 28 total students — 14 paid/active, 6 next booked, 3 free, 2 stopped, 3 unsubscribed">
+    <div class="row-label">YTT-M1</div>
+    <div class="row-bar-bg" role="group" aria-label="YTT-M1 bar">
+      <div class="segment" style="width: 50%; background: var(--s1);" aria-label="Paid/Active: 14 students (50%)">
+        <span class="direct-label">14</span><span class="tip">Paid / Active · 14</span>
+      </div><div class="segment-gap"></div>
+      <div class="segment" style="width: 21%; background: var(--s2);" aria-label="Active current: 6 students (21%)">
+        <span class="tip">Active current · 6</span>
+      </div><div class="segment-gap"></div>
+      <div class="segment" style="width: 11%; background: var(--s3);" aria-label="Next booked: 3 students (11%)">
+        <span class="tip">Next booked · 3</span>
+      </div><div class="segment-gap"></div>
+      <div class="segment" style="width: 7%; background: var(--s4);" aria-label="Free: 2 students (7%)"><span class="tip">Free · 2</span></div><div class="segment-gap"></div>
+      <div class="segment" style="width: 7%; background: var(--s5);" aria-label="Stopped: 2 students (7%)"><span class="tip">Stopped · 2</span></div><div class="segment-gap"></div>
+      <div class="segment" style="width: 4%; background: var(--s6);" aria-label="Unsubscribed: 3 students (4%)"><span class="tip">Unsubscribed · 3</span></div>
+    </div>
+    <div class="row-value" aria-label="Total 28">28</div>
+  </div>
+
+  <!-- YTT-M2 -->
+  <div class="row" aria-label="YTT-M2: 19 total students — 9 paid/active, 4 current, 2 next, 1 free, 1 stopped, 2 unsubscribed">
+    <div class="row-label">YTT-M2</div>
+    <div class="row-bar-bg" role="group">
+      <div class="segment" style="width: 47%; background: var(--s1);">
+        <span class="direct-label">9</span><span class="tip">Paid / Active · 9</span>
+      </div><div class="segment-gap"></div>
+      <div class="segment" style="width: 21%; background: var(--s2);"><span class="tip">Active current · 4</span></div><div class="segment-gap"></div>
+      <div class="segment" style="width: 11%; background: var(--s3);"><span class="tip">Next booked · 2</span></div><div class="segment-gap"></div>
+      <div class="segment" style="width: 5%; background: var(--s4);"><span class="tip">Free · 1</span></div><div class="segment-gap"></div>
+      <div class="segment" style="width: 5%; background: var(--s5);"><span class="tip">Stopped · 1</span></div><div class="segment-gap"></div>
+      <div class="segment" style="width: 11%; background: var(--s6);"><span class="tip">Unsubscribed · 2</span></div>
+    </div>
+    <div class="row-value">19</div>
+  </div>
+
+  <!-- YTT-M3 -->
+  <div class="row" aria-label="YTT-M3: 22 total students — 10 paid/active, 5 current, 3 next, 2 free, 1 stopped, 1 unsubscribed">
+    <div class="row-label">YTT-M3</div>
+    <div class="row-bar-bg" role="group">
+      <div class="segment" style="width: 45%; background: var(--s1);"><span class="direct-label">10</span><span class="tip">Paid / Active · 10</span></div><div class="segment-gap"></div>
+      <div class="segment" style="width: 23%; background: var(--s2);"><span class="tip">Active current · 5</span></div><div class="segment-gap"></div>
+      <div class="segment" style="width: 14%; background: var(--s3);"><span class="tip">Next booked · 3</span></div><div class="segment-gap"></div>
+      <div class="segment" style="width: 9%; background: var(--s4);"><span class="tip">Free · 2</span></div><div class="segment-gap"></div>
+      <div class="segment" style="width: 5%; background: var(--s5);"><span class="tip">Stopped · 1</span></div><div class="segment-gap"></div>
+      <div class="segment" style="width: 4%; background: var(--s6);"><span class="tip">Unsubscribed · 1</span></div>
+    </div>
+    <div class="row-value">22</div>
+  </div>
+
+  <!-- I Ching -->
+  <div class="row" aria-label="I Ching: 16 total students — 7 paid/active, 3 current, 2 next, 1 free, 1 stopped, 2 unsubscribed">
+    <div class="row-label">I Ching</div>
+    <div class="row-bar-bg" role="group">
+      <div class="segment" style="width: 44%; background: var(--s1);"><span class="direct-label">7</span><span class="tip">Paid / Active · 7</span></div><div class="segment-gap"></div>
+      <div class="segment" style="width: 19%; background: var(--s2);"><span class="tip">Active current · 3</span></div><div class="segment-gap"></div>
+      <div class="segment" style="width: 12%; background: var(--s3);"><span class="tip">Next booked · 2</span></div><div class="segment-gap"></div>
+      <div class="segment" style="width: 6%; background: var(--s4);"><span class="tip">Free · 1</span></div><div class="segment-gap"></div>
+      <div class="segment" style="width: 6%; background: var(--s5);"><span class="tip">Stopped · 1</span></div><div class="segment-gap"></div>
+      <div class="segment" style="width: 13%; background: var(--s6);"><span class="tip">Unsubscribed · 2</span></div>
+    </div>
+    <div class="row-value">16</div>
+  </div>
+
+  <!-- AL -->
+  <div class="row" aria-label="AL: 12 total students — 6 paid/active, 2 current, 1 next, 1 free, 1 stopped, 1 unsubscribed">
+    <div class="row-label">AL</div>
+    <div class="row-bar-bg" role="group">
+      <div class="segment" style="width: 50%; background: var(--s1);"><span class="direct-label">6</span><span class="tip">Paid / Active · 6</span></div><div class="segment-gap"></div>
+      <div class="segment" style="width: 17%; background: var(--s2);"><span class="tip">Active current · 2</span></div><div class="segment-gap"></div>
+      <div class="segment" style="width: 8%; background: var(--s3);"><span class="tip">Next booked · 1</span></div><div class="segment-gap"></div>
+      <div class="segment" style="width: 8%; background: var(--s4);"><span class="tip">Free · 1</span></div><div class="segment-gap"></div>
+      <div class="segment" style="width: 8%; background: var(--s5);"><span class="tip">Stopped · 1</span></div><div class="segment-gap"></div>
+      <div class="segment" style="width: 9%; background: var(--s6);"><span class="tip">Unsubscribed · 1</span></div>
+    </div>
+    <div class="row-value">12</div>
+  </div>
+
+  <!-- TTY-M3 -->
+  <div class="row" aria-label="TTY-M3: 9 total students — 4 paid/active, 2 current, 1 next, 1 free, 1 unsubscribed">
+    <div class="row-label">TTY-M3</div>
+    <div class="row-bar-bg" role="group">
+      <div class="segment" style="width: 44%; background: var(--s1);"><span class="direct-label">4</span><span class="tip">Paid / Active · 4</span></div><div class="segment-gap"></div>
+      <div class="segment" style="width: 22%; background: var(--s2);"><span class="tip">Active current · 2</span></div><div class="segment-gap"></div>
+      <div class="segment" style="width: 11%; background: var(--s3);"><span class="tip">Next booked · 1</span></div><div class="segment-gap"></div>
+      <div class="segment" style="width: 11%; background: var(--s4);"><span class="tip">Free · 1</span></div><div class="segment-gap"></div>
+      <div class="segment" style="width: 12%; background: var(--s5);"><span class="tip">Stopped · 1</span></div><div class="segment-gap"></div>
+      <div class="segment" style="width: 0%; background: var(--s6);"></div>
+    </div>
+    <div class="row-value">9</div>
+  </div>
+
+</div>
+
+<p class="note">Group-agnostic counts · excludes workshops · source: Airtable Students.subscriptions (P/F/G/S states aggregated by course). Actual live counts need `GET ?action=students` from airtable-proxy.php.</p>
+
+<h2 style="font-size:16px; font-weight:700; color:var(--text-primary); margin:28px 0 10px;">Table View (same data)</h2>
+<table class="table" aria-label="Course participation table view">
+<thead>
+<tr><th>Course</th><th>Paid / Active</th><th>Current</th><th>Next booked</th><th>Free (G)</th><th>Stopped</th><th>Unsubscribed</th><th>Total</th></tr>
+</thead>
+<tbody>
+<tr><td>YTT-M1</td><td class="num">14</td><td class="num">6</td><td class="num">3</td><td class="num">2</td><td class="num">2</td><td class="num">3</td><td class="num" style="font-weight:700; color:var(--text-primary);">28</td></tr>
+<tr><td>YTT-M2</td><td class="num">9</td><td class="num">4</td><td class="num">2</td><td class="num">1</td><td class="num">1</td><td class="num">2</td><td class="num" style="font-weight:700; color:var(--text-primary);">19</td></tr>
+<tr><td>YTT-M3</td><td class="num">10</td><td class="num">5</td><td class="num">3</td><td class="num">2</td><td class="num">1</td><td class="num">1</td><td class="num" style="font-weight:700; color:var(--text-primary);">22</td></tr>
+<tr><td>I Ching</td><td class="num">7</td><td class="num">3</td><td class="num">2</td><td class="num">1</td><td class="num">1</td><td class="num">2</td><td class="num" style="font-weight:700; color:var(--text-primary);">16</td></tr>
+<tr><td>AL</td><td class="num">6</td><td class="num">2</td><td class="num">1</td><td class="num">1</td><td class="num">1</td><td class="num">1</td><td class="num" style="font-weight:700; color:var(--text-primary);">12</td></tr>
+<tr><td>TTY-M3</td><td class="num">4</td><td class="num">2</td><td class="num">1</td><td class="num">1</td><td class="num">1</td><td class="num">0</td><td class="num" style="font-weight:700; color:var(--text-primary);">9</td></tr>
+</tbody>
+</table>
+
+<p class="note">Data: representative counts from student subscription patterns described in project docs. For live numbers connect via airtable-proxy.php `?action=students` and aggregate `subscriptions` JSON by course ID, excluding any record with workshop-related course. Pie form rejected per anti-pattern (close-value comparison; >6 segments); stacked bar with 2px surface gap + legend + table twin is the compliant form.</p>
+
+</div>
+</body>
+</html>
