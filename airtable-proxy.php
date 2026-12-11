@@ -196,6 +196,14 @@ function ncUpsertSub($em, $nm, $crs, $grp, $sts, $TBL_S, $field = 'next') {
     $subs = [];
     if ($found) $subs = json_decode($found['fields']['subscriptions'] ?? '{}', true) ?: [];
     if (!isset($subs[$crs])) $subs[$crs] = ['curr' => '', 'next' => ''];
+    // Rule: a payment may go to next only when curr is already paid (P/F/G). Otherwise refuse.
+    if ($field !== 'curr') {
+        $stsL  = preg_replace('/\d+$/', '', $sts);
+        $currL = preg_replace('/\d+$/', '', $subs[$crs]['curr'] ?? '');
+        if (in_array($stsL, ['P','F','G'], true) && !in_array($currL, ['P','F','G'], true)) {
+            return ['ok' => false, 'error' => 'curr not paid (curr=' . ($subs[$crs]['curr'] ?? '') . ') — next payment blocked, set curr first'];
+        }
+    }
     $subs[$crs][$field === 'curr' ? 'curr' : 'next'] = $sts;
     if ($grp) $subs[$crs]['G'] = $grp;
     $flds = ['subscriptions' => json_encode($subs)];

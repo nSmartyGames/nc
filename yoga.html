@@ -673,6 +673,12 @@ function cancelAddForm(){
   document.getElementById('afGroup').value='';
   document.getElementById('afStatus').value='';
 }
+// Paid status (P/F/G) from the Add form goes to curr (current month); next is only ever paid after curr is paid.
+// S (stop) stays on next.
+function addSubEntry(status,gnum){
+  var paid=(status==='P'||status==='F'||status==='G');
+  return paid?{next:'',curr:status,G:gnum}:{next:status,curr:'',G:gnum};
+}
 async function saveAddRow(){
   var name=document.getElementById('afName').value.trim();
   var email=document.getElementById('afEmail').value.trim().toLowerCase();
@@ -685,7 +691,7 @@ async function saveAddRow(){
     if(existing.subscriptions[activeCourse]){
       if(!confirm('Student already has '+activeCourse+'. Overwrite that subscription?'))return;
     }
-    existing.subscriptions[activeCourse]={next:status,curr:'',G:gnum};
+    existing.subscriptions[activeCourse]=addSubEntry(status,gnum);
     sy('Updating…');
     try{
       await post('update',existing.recordId,{[FS.SUBS]:JSON.stringify(existing.subscriptions),[FS.NOTE]:existing.note||''});
@@ -695,7 +701,7 @@ async function saveAddRow(){
     return;
   }
   var subs={};
-  subs[activeCourse]={next:status,curr:'',G:gnum};
+  subs[activeCourse]=addSubEntry(status,gnum);
   sy('Creating…');
   try{
     var res=await post('create',null,{[FS.EMAIL]:email,[FS.NAME]:name,[FS.SUBS]:JSON.stringify(subs),[FS.NOTE]:''});
@@ -1063,6 +1069,7 @@ function cmdSlotChanged(i){
   var msgs=[];
   if(cmdSlotChecked(i,'curr')&&cmdPaidSlot(c,'curr'))msgs.push('curr='+c.curr+' (already paid)');
   if(cmdSlotChecked(i,'next')&&cmdPaidSlot(c,'next'))msgs.push('next='+c.next+' (already paid)');
+  if(cmdSlotChecked(i,'next')&&!cmdPaidSlot(c,'curr')&&!cmdSlotChecked(i,'curr'))msgs.push('next needs curr paid — tick curr first');
   dup.innerHTML=msgs.length?' <span class="ord-dup">DUP — '+cmdEsc(msgs.join(', '))+'</span>':'';
 }
 

@@ -70,7 +70,10 @@ curr/next checkboxes, KS26/YOB/HARI rows route to their CSV via `ks26_upsert` / 
 `harihara_upsert`. Only course-less rows stay manual (no routing target).
 
 Each scanned order has `target` (`curr`|`next`): nota month == current month → `curr`; next month or no month → `next`;
-any other month → `next` + `month_warn` (confirm by hand). `already_paid` is evaluated against the target field —
+any other month → `next` + `month_warn` (confirm by hand). **Rule: `next` is only paid when `curr` is already paid (P/F/G).** If a `target=next` order's
+student has `curr` unpaid, the row is flagged `BLOCKED next` — tick `curr` (or pay curr first) and
+re-check; the proxy `upsert_sub` also refuses such next writes (`curr not paid`).
+`already_paid` is evaluated against the target field —
 if that month is already paid, tell the admin and leave it unchecked. The in-app review table
 (`yoga.html`, mirrored in `emails.html`) shows two editable checkboxes per row — short current-month
 name (`Oct`) for `curr`, short next-month name (`Nov`) for `next` — pre-checked when that slot is

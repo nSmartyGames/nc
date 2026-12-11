@@ -51,6 +51,8 @@ def scan(days=2):
             flag = f"ALREADY IN harihara.csv (session={o.get('session')!r})" if c.get("already_paid") else f"new — session={o.get('session')!r}"
         elif not c.get("student_exists"): flag = "NEW student"
         elif not c.get("has_course"):     flag = f"no {o['course']} sub (curr courses differ)"
+        elif o.get("target","next") == "next" and str(c.get("curr","")).rstrip("0123456789") not in ("P","F","G"):
+                                          flag = f"BLOCKED next — curr={c.get('curr')!r} not paid; pay curr first (target curr)"
         elif c.get("already_paid"):       flag = f"ALREADY PAID {o.get('target','next')}={c.get(o.get('target','next'))!r} (leave unchecked)"
         else:                             flag = f"ok curr={c.get('curr')!r} G={c.get('group')!r}"
         if o.get("course_source") == "inferred_from_student": flag += "  [course inferred from Student table]"
