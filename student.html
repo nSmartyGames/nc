@@ -489,12 +489,14 @@ function showDashboard() {
     var isPaid = currLetter === 'P' || currLetter === 'F' || currLetter === 'G';
     var isPrivate = !isPaid && studentNote.length > 0;
 
-    var groupOver = (c.id === 'AL' && sub.G === '4');
+    var groupOver = ((c.id === 'AL' || c.id === 'YTT-M2') && sub.G === '4');
     if (groupOver) statusText = (lang === 'en' ? 'Closed' : 'Încheiat');
     var statusClass = groupOver ? 'st-S' : ('st-' + currLetter);
     if (!groupOver && isPaidLetter(currLetter)) statusText = (lang === 'en' ? 'Open' : 'Vizionează');
     var isWorkshop = (c.groups && c.groups.some(function(g){return g.toLowerCase().indexOf('workshop')>=0;}));
-    var showSessions = groupOver ? true : (isPaid || isPrivate || isWorkshop);
+    // course-level private sessions (id = course id, email = student) show regardless of payment
+    var hasCourseSess = sessions.some(function(s){ return s.id === c.id && s.email && s.email === studentEmail; });
+    var showSessions = groupOver ? true : (isPaid || isPrivate || isWorkshop || hasCourseSess);
     var groupId = isWorkshop ? c.id : (c.id + '-G' + (sub.G || ''));
     var courseSessions = [];
     if (showSessions) {
@@ -503,7 +505,7 @@ function showDashboard() {
           return s.id.indexOf(c.id) === 0 && (!s.email || s.email === studentEmail);
         });
       } else if (sub.G) {
-        var allGroupSess = sessions.filter(function(s){ return s.id === groupId; });
+        var allGroupSess = sessions.filter(function(s){ return s.id === groupId || (s.id === c.id && s.email === studentEmail); });
       var privateMap = {};
       allGroupSess.forEach(function(s){
         if(s.email && s.email === studentEmail) privateMap[s.session] = true;
@@ -515,7 +517,7 @@ function showDashboard() {
           courseSessions.push(s);
         }
       });
-    } else if (isPrivate && !groupOver) {
+    } else if ((isPrivate || hasCourseSess) && !groupOver) {
       courseSessions = sessions.filter(function(s){
         return s.id.indexOf(c.id) === 0 && s.email === studentEmail;
       });
@@ -571,7 +573,7 @@ function showDashboard() {
     }
     html += '<div class="month-info">' + ((groupOver ? (lang === 'en' ? 'Closed' : 'Încheiat') : (isWorkshop ? '' : (currPart ? (currPart + ' · ' + nextPart) : '')))) + '</div>';
 
-    if ((isPaid || isPrivate || groupOver) && showSessions) {
+    if ((isPaid || isPrivate || groupOver || hasCourseSess) && showSessions) {
       if (courseSessions.length > 0) {
         var textSessions = courseSessions.filter(function(s){ return !s.link || s.link === '#'; });
         var linkSessions  = courseSessions.filter(function(s){ return s.link && s.link !== '#'; });
