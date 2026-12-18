@@ -26,6 +26,7 @@ button{width:100%;margin-top:18px;background:#d4a017;color:#1a1a1a;border:none;b
 button:disabled{opacity:.5;cursor:default}
 #msg{margin-top:16px;padding:12px 14px;border-radius:8px;font-size:15px;line-height:1.5;display:none}
 #msg.err{display:block;background:#3a1010;color:#e07070;border:1px solid #6a2a2a}
+.ghost{background:transparent;color:#a88a30;border:1px solid #444;margin-top:10px}
 #msg.ok{display:block;background:#0f2a0f;color:#7ec850;border:1px solid #2a6a2a}
 </style>
 </head>
@@ -50,6 +51,7 @@ button:disabled{opacity:.5;cursor:default}
       <small data-t="bInfo"></small></label>
 
     <button type="submit" id="b" data-t="submit"></button>
+    <button type="button" class="ghost" id="ub" data-t="unsub" onclick="unsub()"></button>
   </form>
   <div id="msg"></div>
 </div>
@@ -80,6 +82,7 @@ var I18N = {
     name: 'Nume', email: 'Email (cel folosit la înregistrare)', loc: 'Locație',
     bName: '📍 BUCUREȘTI', bInfo: '🗓 Sâmbătă, 19 decembrie, ora 16:00 · 📍 sala din str. Irina Stănescu nr. 7, București',
     submit: 'Înscrie-mă',
+    unsub: 'Dezabonare', unsubConfirm: 'Sigur doriți să vă dezabonați? Înscrierea dvs. va fi anulată.', unsubOk: 'Ați fost dezabonat(ă). Înscrierea a fost anulată.', invalidEmail: 'Completați emailul pentru dezabonare.',
     pickLoc: '',
     invalid: 'Completați numele și emailul.',
     closed: 'Înscrierile pentru această locație s-au încheiat.',
@@ -94,6 +97,7 @@ var I18N = {
     name: 'Name', email: 'Email (the one used to register)', loc: 'Location',
     bName: '📍 BUCHAREST', bInfo: '🗓 Saturday, December 19, 4:00 PM · 📍 hall on Irina Stănescu Street no. 7, Bucharest',
     submit: 'Sign me up',
+    unsub: 'Unsubscribe', unsubConfirm: 'Are you sure you want to unsubscribe? Your registration will be cancelled.', unsubOk: 'You have been unsubscribed. Your registration was cancelled.', invalidEmail: 'Please enter your email to unsubscribe.',
     pickLoc: '',
     invalid: 'Please fill in your name and email.',
     closed: 'Registration for this location is closed.',
@@ -121,6 +125,29 @@ setLang(lang);
   if(n){ document.getElementById('n').value = n; }
   if(e){ document.getElementById('e').value = e; }
 })();
+
+function unsub(){
+  var em=document.getElementById('e').value.trim();
+  if(!em){ show('err', t('invalidEmail')); return; }
+  if(!confirm(t('unsubConfirm'))) return;
+  var ub=document.getElementById('ub'), b=document.getElementById('b');
+  ub.disabled=true; b.disabled=true; show('','');
+  fetch(PROXY + '?action=harihara_unsubscribe', {
+    method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({email: em})
+  }).then(function(r){ return r.json(); }).then(function(j){
+    if (j.ok) {
+      show('ok', t('unsubOk'));
+      document.getElementById('f').style.display = 'none';
+    } else {
+      show('err', j.message || t('server'));
+      ub.disabled=false; b.disabled=false;
+    }
+  }).catch(function(){
+    show('err', t('net'));
+    ub.disabled=false; b.disabled=false;
+  });
+}
 
 function show(cls, text) {
   var m = document.getElementById('msg');
