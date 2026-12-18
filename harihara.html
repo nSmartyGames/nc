@@ -104,7 +104,7 @@ select option{background:#0d1e30}
       <th>Email</th>
       <th>Tax</th>
       <th>Notes</th>
-      <th>Initiere</th>
+      <th id="thIn" style="cursor:pointer;white-space:nowrap" onclick="toggleInSort()">Initiere <span id="inArrow"></span></th>
       <th id="thLR" style="display:none;cursor:pointer;white-space:nowrap" onclick="toggleLR2()">L+R2 <span id="lrArrow"></span></th>
     </tr>
   </thead>
@@ -121,9 +121,10 @@ if (!sessionStorage.getItem('adminAuth')) {
   window.location.href = /^\/app(\/|$)/.test(location.pathname) ? '/app/' : '/';
 }
 
-var data = [], tab = 'live', lrSort = 0;
+var data = [], tab = 'live', lrSort = 0, inSort = 0;
 
 function toggleLR2() { lrSort = lrSort === -1 ? 1 : -1; render(); }
+function toggleInSort() { inSort = inSort === 1 ? -1 : 1; render(); }
 
 function sy(m) { document.getElementById('sy').textContent = m; }
 function esc(s) { return (s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
@@ -185,6 +186,16 @@ function render() {
       .sort(function(a,b){ return ((a.r.lr?1:0)-(b.r.lr?1:0))*lrSort || a.i-b.i; })
       .map(function(x){ return x.r; });
   }
+  if (inSort) {
+    vis = vis.map(function(r, i){ return {r:r, i:i}; })
+      .sort(function(a,b){
+        var x = (a.r.initiere||'').trim().toLowerCase(), y = (b.r.initiere||'').trim().toLowerCase();
+        if (x === y) return a.i - b.i;
+        return (x < y ? -1 : 1) * inSort;
+      })
+      .map(function(x){ return x.r; });
+  }
+  document.getElementById('inArrow').textContent = inSort === 1 ? '▲' : inSort === -1 ? '▼' : '';
   var isLive = hasLR;
   document.getElementById('thLR').style.display = isLive ? '' : 'none';
   document.getElementById('lrArrow').textContent = lrSort === 1 ? '▲' : lrSort === -1 ? '▼' : '';

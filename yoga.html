@@ -111,6 +111,10 @@ tfoot td{background:#111;border-top:2px solid #5a4000;padding:5px 12px;font-size
 .yob-badge:hover{border-color:#5ab0e0!important;background:#162c50!important}
 .mm-badge{background:#1a0a2e!important;border-color:#6a3a9a!important;color:#c07ae0!important}
 .mm-badge:hover{border-color:#c07ae0!important;background:#2a1040!important}
+.hh-badge{background:#0d2a2a!important;border-color:#2a8a8a!important;color:#5ad0d0!important}
+.hh-badge:hover{border-color:#5ad0d0!important;background:#103a3a!important}
+.vv-badge{background:#2a0d1a!important;border-color:#9a2a5a!important;color:#e05a9a!important}
+.vv-badge:hover{border-color:#e05a9a!important;background:#3a1028!important}
 .wrks-badge{background:#0a1a0a!important;border-color:#2a6a2a!important;color:#5ac05a!important}
 .wrks-badge:hover{border-color:#5ac05a!important;background:#102a10!important}
 .wrks-badge{background:#0a1a0a!important;border-color:#2a6a2a!important;color:#5ac05a!important}
@@ -200,8 +204,7 @@ tfoot td{background:#111;border-top:2px solid #5a4000;padding:5px 12px;font-size
   <button type="button" class="nav-btn" onclick="location.href='send.html'">📤 Send</button>
   <button type="button" class="nav-btn nb-ks26" style="display:none" onclick="location.href='ks26.html'">⛰ KS26</button>
   <button type="button" class="nav-btn nb-ks26" onclick="location.href='yob2026.html'">🧘 YOB-26</button>
-  <button type="button" class="nav-btn nb-ks26" onclick="location.href='harihara.html'">🕉️ Hari-Hara</button>
-  <button type="button" class="nav-btn nb-trans" id="transBtn" onclick="askTransition()">⚡ Transition</button>
+  <button type="button" class="nav-btn nb-ks26" onclick="location.href='harihara.html'">🕉️ Hari-Hara</button>  <button type="button" class="nav-btn nb-trans" id="transBtn" onclick="askTransition()">⚡ Transition</button>
   <button type="button" class="nav-btn nb-yes" id="transYes" onclick="confirmTransition()">✓ Yes</button>
   <button type="button" class="nav-btn nb-no" id="transNo" onclick="skipTransition()">✗ No</button>
   <button type="button" class="nav-btn nb-rollback" id="transRollback" onclick="rollbackTransition()">↩ Rollback</button>
@@ -434,6 +437,8 @@ function buildCourseHeader(){
   badges+='<span class="cbadge yob-badge" onclick="location.href=\'yob2026.html\'">YOB-26<span class="tip">YOB 2026</span></span>';
   badges+='<span class="cbadge mm-badge" onclick="location.href=\'mm_initiation.html\'">MM Init<span class="tip">MM Initiation</span></span>';
   badges+='<span class="cbadge wrks-badge" onclick="location.href=\'workshops.html\'">WRKS<span class="tip">Workshops</span></span>';
+  badges+='<span class="cbadge hh-badge" onclick="location.href=\'harihara-initiation.html\'">hh-ini<span class="tip">Harihara initiation form</span></span>';
+  badges+='<span class="cbadge vv-badge" onclick="location.href=\'vajravarahi-initiation.html\'">vv-ini<span class="tip">Vajravarahi initiation form</span></span>';
   var groups='';
   if(expandedCourse){
     var co=courses.find(function(x){return x.id===expandedCourse;});

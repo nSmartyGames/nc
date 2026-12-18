@@ -630,19 +630,21 @@ function ncHariUpsert($name, $email, $tax, $session, $notes, $initiere='') {
     if (!$uem) return ['error' => 'Email required'];
     $uinti = str_replace(["\n","\r"], '', trim($initiere));
     $uf = __DIR__ . '/harihara.csv';
-    if (!file_exists($uf)) file_put_contents($uf, "name,email,tax,session,notes,lr,lr2,initiere\n");
+    $unow = (new DateTime('now', new DateTimeZone('Europe/Bucharest')))->format('Y-m-d H:i:s');
+    if (!file_exists($uf)) file_put_contents($uf, "name,email,tax,session,notes,lr,lr2,initiere,created_at\n");
     $urows = []; $uidx = -1;
     if (($ufh = fopen($uf, 'r')) !== false) { fgetcsv($ufh); while (($ur=fgetcsv($ufh))!==false) $urows[]=$ur; fclose($ufh); }
     for ($i=0;$i<count($urows);$i++) {
         if (strtolower(trim($urows[$i][1]??''))===$uem && strtolower(trim($urows[$i][3]??''))===$uses) { $uidx=$i; break; }
     }
     if ($uidx>=0) {
-        if ($unm) $urows[$uidx][0]=$unm; if ($utax) $urows[$uidx][2]=$utax; if ($unto) $urows[$uidx][4]=$unto; if ($uinti) $urows[$uidx][6]=$uinti;
-        $urows[$uidx]=array_pad($urows[$uidx],7,'');
+        if ($unm) $urows[$uidx][0]=$unm; if ($utax) $urows[$uidx][2]=$utax; if ($unto) $urows[$uidx][4]=$unto; if ($uinti) $urows[$uidx][7]=$uinti;
+        $urows[$uidx]=array_pad($urows[$uidx],9,'');
+        if ($urows[$uidx][8] === '') $urows[$uidx][8] = $unow; // keep original created_at on re-submit
         $uact='updated';
-    } else { $urows[]=[$unm,$uem,$utax,$uses,$unto,'',($uinti ? $uinti : '')]; $uact='created'; }
-    $ufh=fopen($uf,'w'); fputcsv($ufh,['name','email','tax','session','notes','lr','lr2','initiere']);
-    foreach($urows as $ur) { $ur=array_pad($ur,7,''); fputcsv($ufh,$ur); } fclose($ufh);
+    } else { $urows[]=[$unm,$uem,$utax,$uses,$unto,'','',($uinti ? $uinti : ''),$unow]; $uact='created'; }
+    $ufh=fopen($uf,'w'); fputcsv($ufh,['name','email','tax','session','notes','lr','lr2','initiere','created_at']);
+    foreach($urows as $ur) { $ur=array_pad($ur,9,''); fputcsv($ufh,$ur); } fclose($ufh);
     return ['ok'=>true,'action'=>$uact];
 }
 function ncMmInitiationAppend($name, $email, $part) {
@@ -655,12 +657,14 @@ function ncMmInitiationAppend($name, $email, $part) {
     $ok = file_put_contents($csv_file, $line, FILE_APPEND | LOCK_EX);
     return $ok !== false ? ['ok' => true] : ['error' => 'Write failed'];
 }
-function ncSendAdmin($to, $subj, $msg) {
+function ncSendAdmin($to, $subj, $msg, $bcc = []) {
     if (!$to || !$subj || !$msg) return ['error' => 'to/subject/message required'];
     if (!filter_var($to, FILTER_VALIDATE_EMAIL)) return ['error' => 'Invalid email'];
     $hdrs = ['Content-Type: text/plain; charset=UTF-8',
              'From: NicolaeCatrina <contact@nicolaecatrina.com>',
              'Reply-To: contact@nicolaecatrina.com'];
+    $bcc = array_values(array_unique(array_filter(array_map(function($e){ $e = strtolower(trim($e)); return filter_var($e, FILTER_VALIDATE_EMAIL) ? $e : null; }, (array)$bcc))));
+    if ($bcc) $hdrs[] = 'Bcc: ' . implode(', ', $bcc);
     $sent = wp_mail($to, $subj, $msg, $hdrs);
     if (!$sent) return ['error' => 'wp_mail failed'];
     $imap_base = '{mail.nicolaecatrina.com:993/imap/ssl/novalidate-cert}';
@@ -679,6 +683,43 @@ function ncSendAdmin($to, $subj, $msg) {
     return ['ok' => true, 'saved_to' => str_replace($imap_base, '', $saved_folder)];
 }
 // ─────────────────────────────────────────────────────────────────────────────
+
+// ── HH (Harihara workshop) access grant ─────────────────────────────────────────
+// Existing student (row in Students) → HH subscription set to F (full, never expires) on both
+// curr and next, so the workshop shows in the student portal, then auto-email (RO/EN) that the
+// recordings are in the app. Not a student → auto-email the guest link to
+// student.html?guest=harihara-sessions.
+function ncHhGrant($em, $TBL_S) {
+    $em = strtolower(trim($em));
+    if (!$em || !filter_var($em, FILTER_VALIDATE_EMAIL)) return ['ok' => false, 'error' => 'Invalid email'];
+    $fsub = 'fields[]=fldTKQVFs3vrMrwWA&fields[]=fld4Lx0LL4sfYOyy7&fields[]=fldUvZSA5jTlsLQFH';
+    $all  = atAll("$TBL_S?$fsub");
+    if (isset($all['error']) || isset($all['errors'])) return ['ok' => false, 'error' => 'Airtable read failed'];
+    $found = null;
+    foreach (($all['records'] ?? []) as $rec) {
+        if (strtolower(trim($rec['fields']['email'] ?? '')) === $em) { $found = $rec; break; }
+    }
+    $hhSubj = 'Mulțumim pentru abonare / Thank you for your subscription';
+    if ($found) {
+        $subs = json_decode($found['fields']['subscriptions'] ?? '{}', true) ?: [];
+        $subs['HH'] = array_merge($subs['HH'] ?? [], ['curr' => 'F', 'next' => 'F']);
+        $pr = json_decode(at('PATCH', "$TBL_S/" . $found['id'], ['fields' => ['subscriptions' => json_encode($subs)]]), true);
+        if (isset($pr['error']) || isset($pr['errors'])) return ['ok' => false, 'error' => 'Airtable update failed'];
+        $smsg = "Bună ziua!\n\nVă mulțumim pentru abonare. Înregistrările sunt accesibile pentru a le viziona în aplicație.\n\n"
+              . "Hello!\n\nThank you for your subscription. The recordings are accessible for you to watch in the application.\n\n"
+              . "Nicolae Catrina";
+        $sent = ncSendAdmin($em, $hhSubj, $smsg);
+        if (isset($sent['error'])) return ['ok' => false, 'error' => 'HH added, but email failed: ' . $sent['error']];
+        return ['ok' => true, 'result' => 'student', 'name' => $found['fields']['name'] ?? $em, 'sent' => true];
+    }
+    $link = 'https://nicolaecatrina.com/app/student.html?guest=harihara-sessions';
+    $gmsg = "Bună ziua!\n\nVă mulțumim pentru abonare. Urmați linkul pentru a accesa înregistrările workshopului Harihara:\n$link\n\n"
+          . "Hello!\n\nThank you for your subscription. Follow the link to access the Harihara workshop recordings:\n$link\n\n"
+          . "Nicolae Catrina";
+    $sent = ncSendAdmin($em, $hhSubj, $gmsg);
+    if (isset($sent['error'])) return ['ok' => false, 'error' => 'Email failed: ' . $sent['error']];
+    return ['ok' => true, 'result' => 'guest', 'sent' => true];
+}
 
 switch ($action) {
     // === Admin endpoints ===
@@ -1145,6 +1186,31 @@ switch ($action) {
         echo json_encode(ncMmInitiationAppend($body['name'] ?? '', $body['email'] ?? '', $body['part'] ?? 'Bucuresti'));
         break;
 
+    case 'vajra_unsubscribe':
+        // Public form: clears the location of this email's Vajravarahi sign-up. Row is kept.
+        $vue = strtolower(str_replace(["\n","\r",','], '', trim($body['email'] ?? '')));
+        if (!$vue || !filter_var($vue, FILTER_VALIDATE_EMAIL)) { echo json_encode(['ok' => false, 'error' => 'invalid', 'message' => 'Completați emailul.']); break; }
+        $vf = __DIR__ . '/vajravarahi.csv';
+        if (!file_exists($vf)) { echo json_encode(['ok' => false, 'error' => 'notfound', 'message' => 'Nu am găsit o înscriere cu acest email.']); break; }
+        $vfh = fopen($vf, 'c+');
+        if (!$vfh || !flock($vfh, LOCK_EX)) { echo json_encode(['ok' => false, 'error' => 'server', 'message' => 'Eroare de server. Încercați din nou.']); break; }
+        fgetcsv($vfh); $vrows = []; while (($vr = fgetcsv($vfh)) !== false) $vrows[] = $vr;
+        $vhit = 0;
+        foreach ($vrows as $i => $vr) {
+            if (strtolower(trim($vr[1] ?? '')) === $vue) { $vrows[$i][2] = ''; $vhit++; }
+        }
+        if ($vhit === 0) {
+            flock($vfh, LOCK_UN); fclose($vfh);
+            echo json_encode(['ok' => false, 'error' => 'notfound', 'message' => 'Nu am găsit o înscriere cu acest email.']);
+            break;
+        }
+        rewind($vfh); ftruncate($vfh, 0);
+        fputcsv($vfh, ['name','email','location','created_at']);
+        foreach ($vrows as $vr) fputcsv($vfh, array_pad($vr, 4, ''));
+        fflush($vfh); flock($vfh, LOCK_UN); fclose($vfh);
+        echo json_encode(['ok' => true]);
+        break;
+
     case 'vajra_upsert':
         // Public form: Vajravarahi Matrika initiation sign-ups -> vajravarahi.csv
         $vn = str_replace(["\n","\r",','], ' ', trim($body['name'] ?? ''));
@@ -1166,8 +1232,8 @@ switch ($action) {
         while (($vr = fgetcsv($vfh)) !== false) $vrows[] = $vr;
         $vact = 'created'; $vfound = false;
         foreach ($vrows as $i => $vr) {
-            if (strtolower(trim($vr[1] ?? '')) === $ve && trim($vr[2] ?? '') === $vl) {
-                $vrows[$i][0] = $vn; $vfound = true; $vact = 'updated'; break;
+            if (strtolower(trim($vr[1] ?? '')) === $ve) {
+                $vrows[$i][0] = $vn; $vrows[$i][2] = $vl; $vfound = true; $vact = 'updated'; break;
             }
         }
         if (!$vfound) $vrows[] = [$vn, $ve, $vl, (new DateTime('now', $vtz))->format('Y-m-d H:i:s')];
@@ -1685,7 +1751,7 @@ switch ($action) {
         break;
 
     case 'send_admin':
-        echo json_encode(ncSendAdmin(trim($body['to'] ?? ''), trim($body['subject'] ?? ''), trim($body['message'] ?? '')));
+        echo json_encode(ncSendAdmin(trim($body['to'] ?? ''), trim($body['subject'] ?? ''), trim($body['message'] ?? ''), is_array($body['bcc'] ?? null) ? $body['bcc'] : []));
         break;
 
     case 'upsert_sub':
@@ -1705,6 +1771,43 @@ switch ($action) {
 
     case 'yob26_upsert':
         echo json_encode(ncYobUpsert($body['name'] ?? '', $body['email'] ?? '', $body['tax'] ?? '100lei', $body['session'] ?? 'replay', $body['notes'] ?? ''));
+        break;
+
+    case 'hh_grant':
+        echo json_encode(ncHhGrant($body['email'] ?? '', $TBL_S));
+        break;
+
+    case 'harihara_unsubscribe':
+        // Public form: clears the initiation location (column initiere) of this email's free
+        // live sign-up. Row is kept. Paid/other rows are never touched here.
+        $ue = strtolower(str_replace(["\n","\r",','], '', trim($body['email'] ?? '')));
+        if (!$ue || !filter_var($ue, FILTER_VALIDATE_EMAIL)) { echo json_encode(['ok' => false, 'error' => 'invalid', 'message' => 'Completați emailul.']); break; }
+        $uf = __DIR__ . '/harihara.csv';
+        if (!file_exists($uf)) { echo json_encode(['ok' => false, 'error' => 'notfound', 'message' => 'Nu am găsit o înscriere cu acest email.']); break; }
+        $ufh = fopen($uf, 'c+');
+        if (!$ufh || !flock($ufh, LOCK_EX)) { echo json_encode(['ok' => false, 'error' => 'server', 'message' => 'Eroare de server. Încercați din nou.']); break; }
+        fgetcsv($ufh); $urows = []; while (($ur = fgetcsv($ufh)) !== false) $urows[] = $ur;
+        $uhit = 0; $uprotected = false;
+        foreach ($urows as $i => $ur) {
+            if (strtolower(trim($ur[1] ?? '')) !== $ue) continue;
+            if (strtolower(trim($ur[3] ?? '')) === 'live' && strtolower(trim($ur[2] ?? '')) === 'regular') {
+                $urows[$i][7] = ''; $uhit++;
+            } else {
+                $uprotected = true; // paid/other row for this email: leave it, needs admin
+            }
+        }
+        if ($uhit === 0) {
+            flock($ufh, LOCK_UN); fclose($ufh);
+            echo json_encode($uprotected
+                ? ['ok' => false, 'error' => 'protected', 'message' => 'Înscrierea dvs. nu poate fi anulată online. Vă rugăm să ne scrieți.']
+                : ['ok' => false, 'error' => 'notfound', 'message' => 'Nu am găsit o înscriere cu acest email.']);
+            break;
+        }
+        rewind($ufh); ftruncate($ufh, 0);
+        fputcsv($ufh, ['name','email','tax','session','notes','lr','lr2','initiere','created_at']);
+        foreach ($urows as $ur) fputcsv($ufh, array_pad($ur, 9, ''));
+        fflush($ufh); flock($ufh, LOCK_UN); fclose($ufh);
+        echo json_encode(['ok' => true]);
         break;
 
     case 'harihara_upsert':
@@ -1917,10 +2020,10 @@ switch ($action) {
         $notes   = str_replace(["\n","\r"], '', trim($body['notes']   ?? ''));
         if (!$name && !$email) { echo json_encode(['error' => 'Name or email required']); break; }
         $f = __DIR__ . '/harihara.csv';
-        if (!file_exists($f)) file_put_contents($f, "name,email,tax,session,notes,lr,lr2,initiere\n");
+        if (!file_exists($f)) file_put_contents($f, "name,email,tax,session,notes,lr,lr2,initiere,created_at\n");
         $fh = fopen($f, 'a');
         if (!$fh) { echo json_encode(['error' => 'Write failed']); break; }
-        fputcsv($fh, [$name, $email, $tax, $session, $notes, !empty($body['lr']) ? '1' : '', !empty($body['lr2']) ? '1' : '', '']);
+        fputcsv($fh, [$name, $email, $tax, $session, $notes, !empty($body['lr']) ? '1' : '', !empty($body['lr2']) ? '1' : '', date('Y-m-d H:i:s')]);
         fclose($fh);
         echo json_encode(['ok' => true]);
         break;
@@ -1963,11 +2066,11 @@ switch ($action) {
         $er[$ei][2] = $nt;
         if ($nse !== '') $er[$ei][3] = $nse;
         $er[$ei][4] = $nno;
-        $er[$ei] = array_pad($er[$ei], 7, '');
+        $er[$ei] = array_pad($er[$ei], 9, '');
         if (array_key_exists('lr', $body)) $er[$ei][5] = !empty($body['lr']) ? '1' : '';
         if (array_key_exists('lr2', $body)) $er[$ei][6] = !empty($body['lr2']) ? '1' : '';
-        if (array_key_exists('initiere', $body)) $er[$ei][6] = str_replace(["\n","\r"], '', trim($body['initiere'] ?? ''));
-        $efh = fopen($ef,'w'); fputcsv($efh,['name','email','tax','session','notes','lr','lr2','initiere']);
+        if (array_key_exists('initiere', $body)) $er[$ei][7] = str_replace(["\n","\r"], '', trim($body['initiere'] ?? ''));
+        $efh = fopen($ef,'w'); fputcsv($efh,['name','email','tax','session','notes','lr','lr2','initiere','created_at']);
         foreach($er as $row) fputcsv($efh,$row); fclose($efh);
         echo json_encode(['ok' => true]);
         break;
@@ -2003,7 +2106,7 @@ switch ($action) {
             if (!$dfound) { echo json_encode(['error' => 'Record not found']); break; }
             if (!$ddeleted) { echo json_encode(['error' => 'No row matching that key + session']); break; }
         }
-        $dfh = fopen($df,'w'); fputcsv($dfh,['name','email','tax','session','notes','lr','lr2','initiere']);
+        $dfh = fopen($df,'w'); fputcsv($dfh,['name','email','tax','session','notes','lr','lr2','initiere','created_at']);
         foreach($drows as $dr) fputcsv($dfh,$dr); fclose($dfh);
         echo json_encode(['ok' => true]);
         break;

@@ -39,6 +39,16 @@ h1{font-size:20px;color:#f0c030;margin-bottom:24px;text-align:center}
 .player-embed iframe{width:100%;height:100%;border:none}
 .loading{text-align:center;padding:40px;color:#555;font-size:14px}
 .error{text-align:center;padding:40px;color:#e07070;font-size:14px}
+.hh-access{margin-bottom:14px}
+.hh-row{display:flex;gap:8px;flex-wrap:wrap}
+.hh-row input{flex:1;min-width:200px;background:#1a1a1a;color:#f0c030;border:1px solid #444;border-radius:6px;padding:8px 10px;font-size:14px;outline:none;font-family:inherit}
+.hh-row input:focus{border-color:#d4a017}
+.hh-row button{background:#3a2e00;color:#f0c030;border:1px solid #d4a017;border-radius:6px;padding:8px 18px;font-size:14px;font-weight:600;cursor:pointer;font-family:inherit}
+.hh-row button:hover{background:#4a3e00}
+.hh-row button:disabled{opacity:.5;cursor:default}
+.hh-msg{font-size:13px;margin-top:8px;min-height:16px}
+.hh-msg.ok{color:#7ec850}
+.hh-msg.err{color:#e07070}
 </style>
 </head>
 <body>
@@ -157,6 +167,7 @@ function render(){
     html += '<span class="workshop-chevron">▶</span>';
     html += '</div>';
     html += '<div class="workshop-body" id="wb_'+safeId(c.id)+'">';
+    if(c.id==='HH') html += hhAccessHtml();
     if(filtered.length === 0){
       html += '<div class="no-sessions">No sessions available yet</div>';
     }else{
@@ -178,6 +189,39 @@ function render(){
     html += '</div>';
   });
   content.innerHTML = html;
+}
+
+// HH (Harihara) access: email input + Send. Student → HH added to account + mail; guest → guest link mail.
+function hhAccessHtml(){
+  return '<div class="hh-access"><div class="hh-row">'
+    + '<input type="text" id="hhEmail" autocomplete="off" placeholder="email@exemplu.com" onkeydown="if(event.key===\'Enter\')sendHhAccess()">'
+    + '<button type="button" id="hhSend" onclick="sendHhAccess()">Send</button>'
+    + '</div><div id="hhMsg" class="hh-msg"></div></div>';
+}
+function hhShow(cls, text){
+  var m = document.getElementById('hhMsg');
+  if(!m) return;
+  m.className = 'hh-msg ' + cls; m.textContent = text;
+}
+async function sendHhAccess(){
+  var inp = document.getElementById('hhEmail'), btn = document.getElementById('hhSend');
+  var m = (inp.value||'').match(/[a-zA-Z0-9._%+\-]+@[a-zA-Z0-9.\-]+\.[a-zA-Z]{2,}/);
+  if(!m){ hhShow('err', 'No valid email found.'); return; }
+  var em = m[0].toLowerCase();
+  btn.disabled = true; hhShow('', 'Sending…');
+  try{
+    var res = await fetch(PROXY+'?action=hh_grant', {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({email: em})
+    });
+    var j = await res.json();
+    if(!j.ok) hhShow('err', '✗ ' + em + ' — ' + (j.error || 'unknown error'));
+    else if(j.result === 'student') { hhShow('ok', '✓ Student: ' + (j.name||em) + ' — HH added to account, email sent.'); inp.value = ''; }
+    else { hhShow('ok', '✉ Guest: guest link emailed to ' + em + '.'); inp.value = ''; }
+  }catch(e){
+    hhShow('err', '✗ ' + em + ' — connection error, try again.');
+  }
+  btn.disabled = false;
 }
 
 function toggleWorkshop(el){
