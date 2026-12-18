@@ -220,7 +220,7 @@ tfoot td{background:#111;border-top:2px solid #5a4000;padding:5px 12px;font-size
 <div class="bar">
   <div id="vimeoBar" style="display:none">
     <span>Import classes:</span>
-    <input id="vimeoRange" placeholder="1-10 or empty=all">
+    <input id="vimeoRange" placeholder="1-10, 23,67 or empty=all">
     <button type="button" class="abtn" onclick="vimeoImport('group')">Save for Group</button>
     <input id="vimeoEmail" placeholder="Subscriber email (optional)" style="width:200px;background:#fff8e8;border:1px solid #b87800;border-radius:5px;color:#1a1a1a;font-size:14px;padding:4px 8px;outline:none;font-family:inherit">
     <button type="button" class="abtn" onclick="vimeoImport('subscriber')">Save for Subscriber</button>
@@ -716,18 +716,40 @@ async function saveAddRow(){
   }catch(e){sy('Create error');}
 }
 
+// Parse class spec: "1-10", "23,67", "1-5,23,67" or "" (all).
+// Returns {from,to,ranges} (ranges null = all) or null if invalid.
+function parseClassSpec(s){
+  s=(s||'').replace(/\s+/g,'');
+  if(!s) return {from:0,to:0,ranges:null};
+  var ranges=[],min=Infinity,max=-Infinity;
+  var parts=s.split(',');
+  for(var i=0;i<parts.length;i++){
+    var m=parts[i].match(/^(\d+)(?:-(\d+))?$/);
+    if(!m) return null;
+    var a=parseInt(m[1],10),b=(m[2]!==undefined)?parseInt(m[2],10):a;
+    if(a>b) return null;
+    ranges.push([a,b]);
+    if(a<min)min=a;
+    if(b>max)max=b;
+  }
+  return {from:min,to:max,ranges:ranges};
+}
+function inClassSpec(spec,n){
+  if(!spec.ranges)return true;
+  for(var i=0;i<spec.ranges.length;i++){
+    if(n>=spec.ranges[i][0]&&n<=spec.ranges[i][1])return true;
+  }
+  return false;
+}
+
 async function vimeoImport(mode){
   if(activeGroup==='All')return;
   var range=document.getElementById('vimeoRange').value.trim();
   var email=(document.getElementById('vimeoEmail').value||'').trim().toLowerCase();
   if(mode==='subscriber'&&!email){alert('Enter subscriber email');return;}
-  var from=0,to=0;
-  if(range){
-    var m=range.match(/^(\d+)-(\d+)$/);
-    if(!m){alert('Enter a range like 50-53, or leave empty for all');return;}
-    from=parseInt(m[1]);to=parseInt(m[2]);
-    if(from>to){alert('Invalid range');return;}
-  }
+  var spec=parseClassSpec(range);
+  if(!spec){alert('Enter classes like 50-53 or 23,67, or leave empty for all');return;}
+  var from=spec.from,to=spec.to;
   var gNum=activeGroup.replace(/^G/,'');
   var groupId=activeCourse+'-G'+gNum;
   if(mode==='group'){
@@ -741,7 +763,7 @@ async function vimeoImport(mode){
   try{
     var res=await get('vimeo&course='+encodeURIComponent(activeCourse)+'&from='+from+'&to='+to);
     if(res.error){sy('Vimeo error: '+res.error);return;}
-    var videos=res.videos||[];
+    var videos=(res.videos||[]).filter(function(v){return inClassSpec(spec,v.class_num);});
     if(!videos.length){sy('No videos found for '+activeCourse);return;}
     var toSave=videos.map(function(v){
       var pad=String(v.class_num).padStart(2,'0');
