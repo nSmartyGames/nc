@@ -46,6 +46,13 @@ payment**; call it out, don't silently re-insert.
   `regular`. A live participant buying replay gets a SECOND `replay` row at full price.
   `check.already_paid` means that email+session pair is already in `harihara.csv`. Managed in
   `harihara.html` (Online live + Replay tabs, `lr` + `initiere` columns like `yob2026.html`).
+- **ARDH / "Shiva Ardhanarishvara"** (workshop 29-31 Jan 2027, live + replay, online) — goes to
+  `ardhanarishvara.csv` via `ardhanarishvara_upsert` (`{name, email, tax, session, notes}`), same
+  email+session dedupe as HARI. `scan` detects these from the product title or nota (`course:"ARDH"`,
+  `session` = `live`/`replay`, `tax` = `eb` when the title says "early bird"). If the title has no
+  early-bird wording, `tax` is blank and `insert` skips the row until you add `"tax":"eb"` or
+  `"tax":"regular"` to it. `check.already_paid` means that email+session pair is already in
+  `ardhanarishvara.csv`. Admin page: `ardhanarishvara.html` (server only).
 - **AL "Seminar N" / Alchimie seminars** — one-off seminars, not the AL monthly course. Exclude.
 - **Course key typos in Airtable** (e.g. `TTY-M3` instead of `YTT-M3`): `upsert_sub` would create a
   *second* key. Fix the existing record directly via `?action=update&id=recXXX` instead.
@@ -66,8 +73,8 @@ Always confirm the final insert list with the user before writing (Airtable writ
 ### 4. Bulk insert (review table: `Oct (curr)` / `Nov (next)` checkboxes + `#` count for next only)
 
 All rows with a detected course are enabled (nothing grayed out): monthly subs get
-curr/next checkboxes, KS26/YOB/HARI rows route to their CSV via `ks26_upsert` / `yob26_upsert` /
-`harihara_upsert`. Only course-less rows stay manual (no routing target).
+curr/next checkboxes, KS26/YOB/HARI/ARDH rows route to their CSV via `ks26_upsert` / `yob26_upsert` /
+`harihara_upsert` / `ardhanarishvara_upsert`. Only course-less rows stay manual (no routing target).
 
 Each scanned order has `target` (`curr`|`next`): nota month == current month → `curr`; next month or no month → `next`;
 any other month → `next` + `month_warn` (confirm by hand). **Rule: `next` is only paid when `curr` is already paid (P/F/G).** If a `target=next` order's

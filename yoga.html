@@ -204,7 +204,8 @@ tfoot td{background:#111;border-top:2px solid #5a4000;padding:5px 12px;font-size
   <button type="button" class="nav-btn" onclick="location.href='send.html'">📤 Send</button>
   <button type="button" class="nav-btn nb-ks26" style="display:none" onclick="location.href='ks26.html'">⛰ KS26</button>
   <button type="button" class="nav-btn nb-ks26" onclick="location.href='yob2026.html'">🧘 YOB-26</button>
-  <button type="button" class="nav-btn nb-ks26" onclick="location.href='harihara.html'">🕉️ Hari-Hara</button>  <button type="button" class="nav-btn nb-trans" id="transBtn" onclick="askTransition()">⚡ Transition</button>
+  <button type="button" class="nav-btn nb-ks26" onclick="location.href='harihara.html'">🕉️ Hari-Hara</button>
+  <button type="button" class="nav-btn nb-ks26" onclick="location.href='ardhanarishvara.html'">⚥ ArdhaNarishvara</button>  <button type="button" class="nav-btn nb-trans" id="transBtn" onclick="askTransition()">⚡ Transition</button>
   <button type="button" class="nav-btn nb-yes" id="transYes" onclick="confirmTransition()">✓ Yes</button>
   <button type="button" class="nav-btn nb-no" id="transNo" onclick="skipTransition()">✗ No</button>
   <button type="button" class="nav-btn nb-rollback" id="transRollback" onclick="rollbackTransition()">↩ Rollback</button>
@@ -1048,6 +1049,7 @@ function cmdInsertable(o){
     if(o.course_candidates && o.course_candidates.length) return {ok:false,reason:'course unclear — student has: '+o.course_candidates.join(', ')+' (check fee/nota by hand)'};
     return {ok:false,reason:'no course detected — check fee/nota by hand'};
   }
+  if(o.course==='ARDH'&&!o.tax) return {ok:false,reason:'tax unclear (not early bird) — add by hand'};
   return {ok:true};
 }
 function cmdHariTax(o){
@@ -1057,6 +1059,36 @@ function cmdHariTax(o){
   return 'regular';
 }
 
+// Shiva Ardhanarishvara workshop (ARDH), same routing as daily-orders/orders.py: detected from the
+// product title / nota; session = replay|live; tax = eb when the title says early bird.
+var ARDH_RE=/ardhanari\w*vara/i;
+function cmdArdhInfo(o){
+  var t=(o.product||'')+' '+(o.nota||'');
+  if(!ARDH_RE.test(t)) return null;
+  var l=t.toLowerCase();
+  return {session:/replay|reply|revizuire|reluare/.test(l)?'replay':'live',
+          tax:(l.indexOf('early bird')>=0||l.indexOf('early-bird')>=0)?'eb':''};
+}
+async function cmdArdhApply(){
+  var seen=null;
+  for(var i=0;i<_cmdOrders.length;i++){
+    var o=_cmdOrders[i], info=cmdArdhInfo(o);
+    if(!info) continue;
+    if(seen===null){
+      // Read the CSV once. A failed read throws, so no row is marked "new" by mistake.
+      var rr=await fetch(PROXY+'?action=ardhanarishvara_read',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
+      var rj=await rr.json();
+      if(rj.error) throw new Error('ardhanarishvara_read: '+rj.error);
+      seen={};
+      (rj.rows||[]).forEach(function(x){seen[(x.email||'').trim().toLowerCase()+'|'+(x.session||'').trim().toLowerCase()]=true;});
+    }
+    o.course='ARDH'; o.group=''; o.session=info.session; o.tax=info.tax;
+    o.course_source='workshop_product'; delete o.course_candidates;
+    o.check=o.check||{};
+    o.check.already_paid=!!seen[(o.email||'').trim().toLowerCase()+'|'+info.session];
+  }
+}
+
 async function cmdDailyOrders(days){
   cmdShow('<span class="cmd-muted">Scanning unread + flagged orders (last '+days+' days)… read-only, nothing marked.</span>');
   try{
@@ -1064,6 +1096,7 @@ async function cmdDailyOrders(days){
     var j=await res.json();
     if(j.error){cmdShow('<span class="cmd-err">IMAP/scan error: '+cmdEsc(j.error)+'</span>');return;}
     _cmdOrders=j.orders||[];
+    await cmdArdhApply();
     if(!_cmdOrders.length){cmdShow('<span class="cmd-ok">No unread/flagged orders since '+cmdEsc(j.since)+'. Nothing to do.</span>');return;}
     cmdRenderOrders(j.since);
   }catch(e){cmdShow('<span class="cmd-err">Error: '+cmdEsc(e.message)+'</span>');}
@@ -1126,6 +1159,10 @@ function cmdRenderOrders(since){
       else if(c.student_exists) flag='<span class="cmd-muted">live exists → add replay row ('+cmdEsc(cmdHariTax(o))+')</span>';
       else flag='<span class="ord-new">NEW → '+cmdEsc(o.session||'live')+' row ('+cmdEsc(cmdHariTax(o))+')</span>';
     }
+    else if(o.course==='ARDH'){
+      if(c.already_paid) flag='<span class="ord-dup">DUP — already in ardhanarishvara.csv ('+cmdEsc(o.session||'live')+')</span>';
+      else flag='<span class="ord-new">new → '+cmdEsc(o.session||'live')+' row ('+cmdEsc(o.tax||'')+')</span>';
+    }
     else if(!c.student_exists) {
       flag='<span class="ord-new">NEW student</span>';
       currCell='<input type="checkbox" class="ord-chk" id="ord_curr_'+i+'"'+(tg==='curr'?' checked':'')+' onclick="event.stopPropagation()" onchange="cmdSlotChanged('+i+')">';
@@ -1154,11 +1191,12 @@ function cmdRenderOrders(since){
     if(o.course_source==='inferred_from_student') flag+=' <span class="cmd-muted">[course inferred from Student table]</span>';
     if(o.course_source==='inferred_from_yob') flag+=' <span class="cmd-muted">[course inferred from yob26.csv]</span>';
     if(o.course_source==='inferred_from_harihara') flag+=' <span class="cmd-muted">[course inferred from harihara.csv]</span>';
-    if(o.course!=='YOB'&&o.course!=='HARI'&&o.course!=='KS26'&&ins.ok&&c.student_exists&&c.has_course) flag+=' <span class="cmd-muted">nota: '+(o.month?cmdEsc(o.month):'—')+' → sugg '+tg+'</span>';
+    if(o.course_source==='workshop_product') flag+=' <span class="cmd-muted">[workshop from product title]</span>';
+    if(o.course!=='YOB'&&o.course!=='HARI'&&o.course!=='KS26'&&o.course!=='ARDH'&&ins.ok&&c.student_exists&&c.has_course) flag+=' <span class="cmd-muted">nota: '+(o.month?cmdEsc(o.month):'—')+' → sugg '+tg+'</span>';
     else flag+=' <span class="cmd-muted">→ '+tg+(o.month?' ('+cmdEsc(o.month)+')':'')+'</span>';
     if(o.flagged) flag='🚩 '+flag;
-    var cg=cmdEsc(o.course)+(((o.course==='KS26'||o.course==='YOB'||o.course==='HARI')&&o.session)?(' ('+cmdEsc(o.session)+')'):(o.group?' G'+cmdEsc(o.group):''));
-    var isDup=(o.course==='YOB'||o.course==='HARI'||o.course==='KS26')?!!c.already_paid:(c.student_exists&&c.has_course?cmdPaidSlot(c,tg):false);
+    var cg=cmdEsc(o.course)+(((o.course==='KS26'||o.course==='YOB'||o.course==='HARI'||o.course==='ARDH')&&o.session)?(' ('+cmdEsc(o.session)+')'):(o.group?' G'+cmdEsc(o.group):''));
+    var isDup=(o.course==='YOB'||o.course==='HARI'||o.course==='KS26'||o.course==='ARDH')?!!c.already_paid:(c.student_exists&&c.has_course?cmdPaidSlot(c,tg):false);
     var checked=(ins.ok && !isDup)?'checked':'';
     var dis=ins.ok?'':'disabled';
     var sum=(o.total==null||o.total==='')?'—':cmdEsc(o.total);
@@ -1203,6 +1241,7 @@ async function cmdInsertSelected(){
     if(!cb||!cb.checked||cb.disabled)return;
     if(o.course==='YOB'){sel.push({o:o,i:i,yob:true});return;}
     if(o.course==='HARI'){sel.push({o:o,i:i,hari:true});return;}
+    if(o.course==='ARDH'){sel.push({o:o,i:i,ard:true});return;}
     if(o.course==='KS26'){sel.push({o:o,i:i,ks26:true});return;}
     var slots=[];
     if(cmdSlotChecked(i,'curr'))slots.push('curr');
@@ -1223,6 +1262,15 @@ async function cmdInsertSelected(){
         var yj=await yres.json();
         if(yj.error){errc++;cmdAppend('<div class="cmd-err">✗ '+cmdEsc(o.email)+' YOB: '+cmdEsc(yj.error)+'</div>');}
         else{okc++;cmdAppend('<div class="cmd-ok">✓ '+cmdEsc(yj.action||'ok')+' '+cmdEsc(o.name)+' — YOB '+(o.session||'replay')+' ('+ytax+', replay list)</div>');}
+        continue;
+      }
+      if(sel[k].ard){
+        var atax=o.tax||'eb', asess=o.session||'live';
+        var ares=await fetch(PROXY+'?action=ardhanarishvara_upsert',{method:'POST',headers:{'Content-Type':'application/json'},
+          body:JSON.stringify({name:o.name,email:o.email,tax:atax,session:asess,notes:(o.onum?'#'+o.onum+' ':'')+(o.nota||'')})});
+        var aj=await ares.json();
+        if(aj.error){errc++;cmdAppend('<div class="cmd-err">✗ '+cmdEsc(o.email)+' ARDH: '+cmdEsc(aj.error)+'</div>');}
+        else{okc++;cmdAppend('<div class="cmd-ok">✓ '+cmdEsc(aj.action||'ok')+' '+cmdEsc(o.name)+' — ARDH '+asess+' ('+atax+')</div>');}
         continue;
       }
       if(sel[k].hari){
