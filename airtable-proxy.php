@@ -860,17 +860,21 @@ switch ($action) {
             }
             $found = $new;
         }
-        // Generate code and save
+        // Generate code, send it first; save it only if the mail was accepted,
+        // so a failed send does not invalidate the student's previous code
         $code = str_pad(mt_rand(0, 99999), 5, '0', STR_PAD_LEFT);
-        at('PATCH', "$TBL_S/" . $found['id'], array(
-            'fields' => array('login_code' => $code)
-        ));
-        // Send email via wp_mail or PHP mail
         $name = $found['fields']['name'] ?? 'Student';
         $subject = 'Codul tău de acces / Your access code';
         $message = "Salut $name,\n\nCodul tău de acces este: $code\n\nFolosește-l pentru a te autentifica la: https://www.nicolaecatrina.com/app/\n\nCodul este valabil până când soliciți unul nou.\n\n---\n\nHi $name,\n\nYour access code is: $code\n\nUse it to log in at: https://www.nicolaecatrina.com/app/\n\nThe code remains valid until you request a new one.";
         $headers = 'From: noreply@nicolaecatrina.com';
-        wp_mail($email, $subject, $message, $headers);
+        $sent = wp_mail($email, $subject, $message, $headers);
+        if (!$sent) {
+            echo json_encode(array('ok' => false, 'error' => 'mail_failed'));
+            break;
+        }
+        at('PATCH', "$TBL_S/" . $found['id'], array(
+            'fields' => array('login_code' => $code)
+        ));
         echo json_encode(array('ok' => true, 'message' => 'Code sent to your email'));
         break;
 
@@ -2109,6 +2113,120 @@ switch ($action) {
         $dse = strtolower(str_replace(["\n","\r"], '', trim($body['session'] ?? '')));
         if ($didx < 0 && !$de && !$dn) { echo json_encode(['error' => 'idx, email or name required']); break; }
         $df = __DIR__ . '/harihara.csv';
+        if (!file_exists($df)) { echo json_encode(['error' => 'File not found']); break; }
+        $drows = [];
+        if (($dfh = fopen($df,'r')) !== false) { fgetcsv($dfh); while (($dr=fgetcsv($dfh))!==false) $drows[]=$dr; fclose($dfh); }
+        if ($didx >= 0 && $didx < count($drows)
+            && (!$de || strtolower(trim($drows[$didx][1]??'')) === $de)
+            && (!$dn || strtolower(trim($drows[$didx][0]??'')) === $dn)) {
+            unset($drows[$didx]);
+        } else {
+            $dfound = false; $ddeleted = false;
+            $drows = array_filter($drows, function($r) use ($de, $dn, $dse, &$dfound, &$ddeleted) {
+                if ($de) {
+                    if (strtolower(trim($r[1]??'')) !== $de) return true;
+                } else {
+                    if (strtolower(trim($r[1]??'')) !== '') return true;
+                    if (strtolower(trim($r[0]??'')) !== $dn) return true;
+                }
+                $dfound = true;
+                if ($dse !== '' && strtolower(trim($r[3]??'')) !== $dse) return true;
+                $ddeleted = true;
+                return false;
+            });
+            if (!$dfound) { echo json_encode(['error' => 'Record not found']); break; }
+            if (!$ddeleted) { echo json_encode(['error' => 'No row matching that key + session']); break; }
+        }
+        $dfh = fopen($df,'w'); fputcsv($dfh,['name','email','tax','session','notes','lr','lr2','initiere','created_at']);
+        foreach($drows as $dr) fputcsv($dfh,$dr); fclose($dfh);
+        echo json_encode(['ok' => true]);
+        break;
+
+    case 'ardhanarishvara_read':
+        $f = __DIR__ . '/ardhanarishvara.csv';
+        if (!file_exists($f)) { echo json_encode(['rows' => []]); break; }
+        $rows = [];
+        if (($fh = fopen($f, 'r')) !== false) {
+            fgetcsv($fh); // skip header
+            while (($row = fgetcsv($fh)) !== false) {
+                if (count($row) < 4) continue;
+                $rows[] = ['name' => trim($row[0]), 'email' => trim($row[1]), 'tax' => trim($row[2]), 'session' => trim($row[3]), 'notes' => trim($row[4] ?? ''), 'lr' => trim($row[5] ?? '') === '1' ? 1 : 0, 'lr2' => trim($row[6] ?? '') === '1' ? 1 : 0, 'initiere' => trim($row[7] ?? ''), 'created' => trim($row[8] ?? '')];
+            }
+            fclose($fh);
+        }
+        echo json_encode(['rows' => $rows]);
+        break;
+
+    case 'ardhanarishvara_append':
+        $name    = str_replace(["\n","\r"], '', trim($body['name']    ?? ''));
+        $email   = str_replace(["\n","\r"], '', trim($body['email']   ?? ''));
+        $tax     = str_replace(["\n","\r"], '', trim($body['tax']     ?? ''));
+        $session = str_replace(["\n","\r"], '', trim($body['session'] ?? 'live'));
+        $notes   = str_replace(["\n","\r"], '', trim($body['notes']   ?? ''));
+        if (!$name && !$email) { echo json_encode(['error' => 'Name or email required']); break; }
+        $f = __DIR__ . '/ardhanarishvara.csv';
+        if (!file_exists($f)) file_put_contents($f, "name,email,tax,session,notes,lr,lr2,initiere,created_at\n");
+        $fh = fopen($f, 'a');
+        if (!$fh) { echo json_encode(['error' => 'Write failed']); break; }
+        fputcsv($fh, [$name, $email, $tax, $session, $notes, !empty($body['lr']) ? '1' : '', !empty($body['lr2']) ? '1' : '', '', date('Y-m-d H:i:s')]);
+        fclose($fh);
+        echo json_encode(['ok' => true]);
+        break;
+
+    case 'ardhanarishvara_edit':
+        $oidx = array_key_exists('orig_idx', $body) ? (int)$body['orig_idx'] : -1;
+        $oe  = strtolower(str_replace(["\n","\r"], '', trim($body['orig_email'] ?? '')));
+        $on  = strtolower(str_replace(["\n","\r"], '', trim($body['orig_name'] ?? '')));
+        $ose = strtolower(str_replace(["\n","\r"], '', trim($body['orig_session'] ?? '')));
+        $nm  = str_replace(["\n","\r"], '', trim($body['name']    ?? ''));
+        $ne  = strtolower(str_replace(["\n","\r"], '', trim($body['email']  ?? '')));
+        $nt  = str_replace(["\n","\r"], '', trim($body['tax']     ?? ''));
+        $nse = str_replace(["\n","\r"], '', trim($body['session'] ?? ''));
+        $nno = str_replace(["\n","\r"], '', trim($body['notes']   ?? ''));
+        if ($oidx < 0 && !$oe && !$on) { echo json_encode(['error' => 'orig_idx, orig_email or orig_name required']); break; }
+        $ef = __DIR__ . '/ardhanarishvara.csv';
+        if (!file_exists($ef)) { echo json_encode(['error' => 'File not found']); break; }
+        $er = []; $ei = -1;
+        if (($efh = fopen($ef,'r')) !== false) { fgetcsv($efh); while (($row=fgetcsv($efh))!==false) $er[]=$row; fclose($efh); }
+        if ($oidx >= 0 && $oidx < count($er)
+            && (!$oe || strtolower(trim($er[$oidx][1]??'')) === $oe)
+            && (!$on || strtolower(trim($er[$oidx][0]??'')) === $on)) {
+            $ei = $oidx;
+        }
+        if ($ei < 0) {
+            for ($i=0;$i<count($er);$i++) {
+                if ($oe) {
+                    if (strtolower(trim($er[$i][1]??'')) !== $oe) continue;
+                } else {
+                    if (strtolower(trim($er[$i][1]??'')) !== '') continue;
+                    if (strtolower(trim($er[$i][0]??'')) !== $on) continue;
+                }
+                if ($ose !== '' && strtolower(trim($er[$i][3]??'')) !== $ose) continue;
+                $ei = $i; break;
+            }
+        }
+        if ($ei < 0) { echo json_encode(['error' => 'Record not found']); break; }
+        if ($nm  !== '') $er[$ei][0] = $nm;
+        if ($ne  !== '') $er[$ei][1] = $ne;
+        $er[$ei][2] = $nt;
+        if ($nse !== '') $er[$ei][3] = $nse;
+        $er[$ei][4] = $nno;
+        $er[$ei] = array_pad($er[$ei], 9, '');
+        if (array_key_exists('lr', $body)) $er[$ei][5] = !empty($body['lr']) ? '1' : '';
+        if (array_key_exists('lr2', $body)) $er[$ei][6] = !empty($body['lr2']) ? '1' : '';
+        if (array_key_exists('initiere', $body)) $er[$ei][7] = str_replace(["\n","\r"], '', trim($body['initiere'] ?? ''));
+        $efh = fopen($ef,'w'); fputcsv($efh,['name','email','tax','session','notes','lr','lr2','initiere','created_at']);
+        foreach($er as $row) fputcsv($efh,$row); fclose($efh);
+        echo json_encode(['ok' => true]);
+        break;
+
+    case 'ardhanarishvara_delete':
+        $didx = array_key_exists('idx', $body) ? (int)$body['idx'] : -1;
+        $de = strtolower(str_replace(["\n","\r"], '', trim($body['email'] ?? '')));
+        $dn = strtolower(str_replace(["\n","\r"], '', trim($body['name'] ?? '')));
+        $dse = strtolower(str_replace(["\n","\r"], '', trim($body['session'] ?? '')));
+        if ($didx < 0 && !$de && !$dn) { echo json_encode(['error' => 'idx, email or name required']); break; }
+        $df = __DIR__ . '/ardhanarishvara.csv';
         if (!file_exists($df)) { echo json_encode(['error' => 'File not found']); break; }
         $drows = [];
         if (($dfh = fopen($df,'r')) !== false) { fgetcsv($dfh); while (($dr=fgetcsv($dfh))!==false) $drows[]=$dr; fclose($dfh); }
