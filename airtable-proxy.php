@@ -2054,7 +2054,7 @@ switch ($action) {
         if (!file_exists($f)) file_put_contents($f, "name,email,tax,session,notes,lr,lr2,initiere,created_at\n");
         $fh = fopen($f, 'a');
         if (!$fh) { echo json_encode(['error' => 'Write failed']); break; }
-        fputcsv($fh, [$name, $email, $tax, $session, $notes, !empty($body['lr']) ? '1' : '', !empty($body['lr2']) ? '1' : '', date('Y-m-d H:i:s')]);
+        fputcsv($fh, [$name, $email, $tax, $session, $notes, !empty($body['lr']) ? '1' : '', !empty($body['lr2']) ? '1' : '', '', date('Y-m-d H:i:s')]);
         fclose($fh);
         echo json_encode(['ok' => true]);
         break;
