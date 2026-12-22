@@ -21,12 +21,16 @@ All files live in the project root:
 - `_disabled-proxy.php` — Returns 503 for all requests; deployed as airtable-proxy.php by disable.sh
 - `.deploy.prod.env` — SSH credentials (never commit)
 - `NicolaeCatrina.code-workspace` — VS Code workspace file
+- `monthly_transition.py` — monthly subscription transition (see "Monthly Transition" below); server copy in `app/`
+- `com.nc.monthly-transition.plist.example` — LaunchAgent template for the scheduled run
+- `backups/` — local transition backups with names and emails: **never commit**
 
 ## Deploy
 ```bash
 bash update.sh yoga.html
 bash update.sh airtable-proxy.php
 bash update.sh student.html
+bash update.sh monthly_transition.py
 ```
 Always deploy `yoga.html` after any modification to it.
 Uploads via FTP (port 21, curl) to `public_html/app/` on nicolaecatrina.com and auto-refreshes matching Chrome tabs (Mac only). SSH port 65222 is blocked — use FTP only.
@@ -149,6 +153,23 @@ auto-answer cases skip the draft step.
 - Group filter uses `subscriptions[courseId].G` field (string, e.g. "6" for G6)
 - `activeCourse` default must match a real course ID (e.g. "YTT-M1"), not "YM1"
 
+## Monthly Transition (monthly_transition.py)
+Automatic monthly subscription transition: `curr ← next`, `next` decremented, same rules as `doTransition` in yoga.html.
+
+- **Where it runs:** on ONE Mac, through LaunchAgent `com.nc.monthly-transition` at 00:05 on the 1st. Automatic runs happen only on days 1–2. The server does not run it. The script calls `airtable-proxy.php` over HTTPS and uploads its status by FTP.
+- **Server copy:** `public_html/app/monthly_transition.py`, for setting up other Macs. Keep it equal to the repo file: `bash update.sh monthly_transition.py` after each change. It holds no secrets; credentials come from `.deploy.prod.env`.
+- **Status and dashboard:** each run publishes `app/transition_status.json` (month, status, message; no names or record IDs). `yoga.html` shows a red banner for failed or rolled-back runs.
+- **Before writing:** saves `backups/students_backup_*_pre-transition.json` and `backups/payments_pre-transition_*.csv`. Reads the server status and stops if this month is already `ok` or `rollback_incomplete` (or `rolled_back`, for automatic runs). If the server can't be read, it stops and changes nothing.
+- **On failure:** rolls every changed student back from the JSON backup. Students edited since the transition are left alone and reported as `rollback_incomplete`. A failure before any write is retried on day 2.
+- **Manual run** (only to retry or catch up): from the project folder, `python3 monthly_transition.py --force`. Check `backups/transition_state.json` first. Never run it for a month the browser transition already covered.
+- **Do not use** the in-browser ⚡ Transition button. It is hidden on yoga.html; its ↩ Rollback button is only for browsers where a button transition ran.
+
+**Setup on another Mac:**
+1. Clone the repo (or copy the project folder). Copy `.deploy.prod.env` by hand. Never commit it.
+2. Python 3 must exist at the path in the plist. The template uses `/opt/homebrew/bin/python3` (Apple Silicon Homebrew). Intel Macs use `/usr/local/bin/python3`.
+3. Load the scheduled run on ONE Mac only. Copy `com.nc.monthly-transition.plist.example` to `~/Library/LaunchAgents/com.nc.monthly-transition.plist`, replace `/PATH/TO/nc` and `YOUR_USER`, then run `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.nc.monthly-transition.plist`.
+4. Do NOT load the schedule on a second Mac. Each Mac keeps its own state, so two scheduled runs would apply the transition twice. A second Mac can run `--force` by hand, after checking the dashboard status.
+
 ## Setup on a New Machine
 1. Copy all project files to a local folder
 2. Open `NicolaeCatrina.code-workspace` in VS Code
@@ -157,3 +178,4 @@ auto-answer cases skip the draft step.
 5. `bash update.sh student.html` (or `airtable-proxy.php`) to deploy — do NOT deploy `yoga.html`
 6. `bash watch-deploy.sh` to auto-deploy on file save
 7. Note: Chrome auto-refresh in update.sh requires macOS (osascript) — skipped silently on other OS
+8. Monthly transition: only on the Mac that runs the schedule. See "Monthly Transition" above.
