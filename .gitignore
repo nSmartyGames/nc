@@ -7,3 +7,18 @@ sftp.duck
 ~$*
 __pycache__/
 *.pyc
+
+# Subscriber / PII data: never track
+*.csv
+*.xlsx
+backups/
+
+# Secrets: server code with embedded tokens, ngrok authtoken
+airtable-proxy.php
+wp-tool.php
+ngrok.yml
+
+# Runtime locks (session ids), local media, Instagram session/creds
+.claude/scheduled_tasks*.lock
+*.pdf
+instagram/
